@@ -13,3 +13,6 @@ ios/App/CapApp-SPM/symlinks
 ios/App/App/public
 android/app/src/main/assets/public
 tsconfig.tsbuildinfo
+releases
+android/app/google-services.json
+ios/App/App/GoogleService-Info.plist

@@ -9,6 +9,7 @@ android {
 
 dependencies {
     implementation project(':capgo-capacitor-health')
+    implementation project(':capgo-capacitor-social-login')
 
 }
 

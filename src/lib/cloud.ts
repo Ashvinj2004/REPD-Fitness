@@ -1,6 +1,7 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app'
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, CustomProvider } from 'firebase/app-check'
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut as fbSignOut, type Auth, type User } from 'firebase/auth'
+import { getAuth, initializeAuth, indexedDBLocalPersistence, GoogleAuthProvider, signInWithCredential, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut as fbSignOut, type Auth, type User } from 'firebase/auth'
+import { Capacitor } from '@capacitor/core'
 import { getFirestore, initializeFirestore, memoryLocalCache, doc, setDoc, collection, getDocs, query, where, type Firestore } from 'firebase/firestore'
 import { useSyncExternalStore } from 'react'
 import { db, kvGet, kvSet, setPusher, SYNCED_TABLES, type Synced, type SyncedTable } from './db'
@@ -65,7 +66,16 @@ export function initCloud() {
   app = reused ? getApp() : initializeApp(cfg)
   // App Check must start before any other Firebase service (Auth, Firestore, AI).
   if (!reused) setupAppCheck(app)
-  auth = getAuth(app)
+  // In the store apps, sign-in goes through the phone's native Google account picker (see signIn), so skip
+  // the browser pop-up/redirect machinery, which doesn't work inside an app's web view.
+  const native = Capacitor.isNativePlatform()
+  if (native && !reused) {
+    try {
+      auth = initializeAuth(app, { persistence: indexedDBLocalPersistence })
+    } catch {
+      auth = getAuth(app)
+    }
+  } else auth = getAuth(app)
   try {
     // Memory-only cache: REPD's own IndexedDB is already the offline copy, so a persistent Firestore cache
     // would store every workout, meal and photo a second time on the phone. Unsynced edits are re-pushed
@@ -74,7 +84,7 @@ export function initCloud() {
   } catch {
     fs = getFirestore(app)
   }
-  getRedirectResult(auth).catch((e) => set({ error: friendly(e) }))
+  if (!native) getRedirectResult(auth).catch((e) => set({ error: friendly(e) }))
   onAuthStateChanged(auth, (u) => {
     if (u) {
       set({ user: toUser(u), ready: true, status: 'idle', error: null })
@@ -127,6 +137,7 @@ export async function signIn() {
   if (!auth) throw new Error('Cloud sync is not configured for this build.')
   const provider = new GoogleAuthProvider()
   provider.setCustomParameters({ prompt: 'select_account' })
+  if (Capacitor.isNativePlatform()) return nativeGoogleSignIn()
   // Installed web apps on iPhone (Home Screen) handle pop-ups badly: use a full-page redirect there.
   // This only works when the site is opened on the same domain as authDomain (repd-11179.firebaseapp.com).
   if (isStandaloneIOS()) return signInWithRedirect(auth, provider)
@@ -144,6 +155,14 @@ export async function signIn() {
 }
 
 export async function signOut() {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const { SocialLogin } = await import('@capgo/capacitor-social-login')
+      await SocialLogin.logout({ provider: 'google' })
+    } catch {
+      /* not signed in natively */
+    }
+  }
   if (auth) await fbSignOut(auth)
 }
 
@@ -213,4 +232,27 @@ function isStandaloneIOS(): boolean {
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   const standalone = (navigator as Navigator & { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches
   return ios && standalone
+}
+
+let socialReady: Promise<void> | null = null
+
+/** Android/iOS: Google's native account picker → ID token → Firebase credential (same Firebase user as the web app). */
+async function nativeGoogleSignIn() {
+  const webClientId = import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID
+  if (!webClientId) throw new Error('Google sign-in isn’t configured for the app build (VITE_GOOGLE_WEB_CLIENT_ID).')
+  const { SocialLogin } = await import('@capgo/capacitor-social-login')
+  socialReady ??= SocialLogin.initialize({ google: { webClientId, skipAuthOnlyAuthorizationAfterSignIn: true } })
+  try {
+    await socialReady
+    const res = await SocialLogin.login({ provider: 'google', options: {} })
+    const idToken = (res.result as { idToken?: string | null }).idToken
+    if (!idToken) throw new Error('Google didn’t return a sign-in token. Try again.')
+    await signInWithCredential(auth!, GoogleAuthProvider.credential(idToken))
+  } catch (e) {
+    socialReady = null
+    const msg = String((e as Error)?.message ?? e)
+    const friendlyMsg = /cancel/i.test(msg) ? 'Sign-in was cancelled.' : /no credential|No credentials available/i.test(msg) ? 'Add a Google account to this phone (Settings → Accounts) and try again.' : /network/i.test(msg) ? 'No connection — try again when you’re online.' : msg
+    set({ error: friendlyMsg })
+    throw new Error(friendlyMsg)
+  }
 }

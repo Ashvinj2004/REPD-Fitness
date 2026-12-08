@@ -56,7 +56,7 @@ The APK ends up at `android/app/build/outputs/apk/debug/app-debug.apk`.
 | Health Connect privacy policy screen (Android) | ✅ `public/privacypolicy.html`, shipped inside the app. **Finish the draft text and add a contact email.** |
 | Camera permission text | ✅ iOS Info.plist / Android manifest |
 | **Sign in with Apple** whenever Google sign-in is offered (App Store guideline 4.8) | ⏳ next step, with native Google sign-in |
-| Native Google sign-in (web pop-ups don't work inside store apps) | ⏳ next step: `@capacitor-firebase/authentication`, needs `google-services.json` / `GoogleService-Info.plist` from your Firebase project |
+| Native Google sign-in (web pop-ups don't work inside store apps) | ✅ Android: `@capgo/capacitor-social-login` → Firebase credential. The Android app is registered in Firebase with the **debug** key's SHA-1/SHA-256. **Before Play:** add your **upload key** and Play's **app signing key** SHA-1s (`firebase apps:android:sha:create`). `android/app/google-services.json` is git-ignored, so give Codemagic a copy as a secure file. iOS: needs an iOS client ID when the iOS app is registered. |
 | Account deletion inside the app (both stores require it when accounts exist) | ⏳ add with native sign-in |
 | App icons and splash screens | ⏳ generate with `npx @capacitor/assets generate` from a 1024×1024 icon |
 

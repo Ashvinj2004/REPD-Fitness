@@ -8,6 +8,13 @@ const config: CapacitorConfig = {
   backgroundColor: '#09090b',
   android: { allowMixedContent: false },
   ios: { contentInset: 'never' },
+  plugins: {
+    SocialLogin: {
+      // Only bundle what REPD uses: Google (and Sign in with Apple, required by the App Store alongside Google).
+      providers: { google: true, apple: true, facebook: false, twitter: false },
+      logLevel: 1,
+    },
+  },
 }
 
 export default config
