@@ -10,7 +10,7 @@ workflows:
     max_build_duration: 45
     instance_type: mac_mini_m2
     environment:
-      node: 22
+      node: 24   # Capacitor 9 CLI requires Node >= 24
       xcode: latest
     scripts:
       - name: Install & build web app
@@ -38,7 +38,7 @@ workflows:
       ios_signing:
         distribution_type: app_store
         bundle_identifier: app.repd.tracker
-      node: 22
+      node: 24   # Capacitor 9 CLI requires Node >= 24
       xcode: latest
     scripts:
       - name: Install & build web app
@@ -71,7 +71,7 @@ workflows:
         - firebase
       android_signing:
         - repd_upload_key                              # upload keystore you add in Codemagic → Code signing
-      node: 22
+      node: 24   # Capacitor 9 CLI requires Node >= 24
       java: 21
     scripts:
       - name: Install & build web app
