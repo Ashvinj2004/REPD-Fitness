@@ -127,6 +127,9 @@ export async function signIn() {
   if (!auth) throw new Error('Cloud sync is not configured for this build.')
   const provider = new GoogleAuthProvider()
   provider.setCustomParameters({ prompt: 'select_account' })
+  // Installed web apps on iPhone (Home Screen) handle pop-ups badly: use a full-page redirect there.
+  // This only works when the site is opened on the same domain as authDomain (repd-11179.firebaseapp.com).
+  if (isStandaloneIOS()) return signInWithRedirect(auth, provider)
   try {
     await signInWithPopup(auth, provider)
   } catch (e) {
@@ -204,4 +207,10 @@ async function doSync() {
   } catch (e) {
     set({ status: 'error', error: friendly(e) })
   }
+}
+
+function isStandaloneIOS(): boolean {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const standalone = (navigator as Navigator & { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches
+  return ios && standalone
 }
