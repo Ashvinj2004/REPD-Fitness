@@ -92,7 +92,7 @@ interface Tpl {
 }
 
 // ───── Templates ─────
-// PPL mirrors the 6-day plan from the user's spreadsheet.
+// PPL: a proven 6-day push/pull/legs layout (A/B variants, each muscle twice a week).
 const PPL: Tpl[] = [
   { name: 'Push A', ex: [['Bench press', 'main', 4], ['Incline DB press', 'secondary'], ['Machine shoulder press', 'secondary'], ['Low-to-high cable fly', 'accessory'], ['Lateral raise', 'accessory', 4], ['Rope pushdown', 'accessory']] },
   { name: 'Pull A', ex: [['Pull-ups', 'main', 4], ['Barbell row', 'secondary'], ['Lat pulldown', 'secondary'], ['Face pull', 'accessory'], ['Hammer curl', 'accessory'], ['Preacher curl', 'accessory']] },

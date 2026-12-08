@@ -50,19 +50,71 @@ export interface Suggestion {
   weight: number | null
   reps: (number | null)[]
   addWeight: boolean
+  /** missed the bottom of the rep range on every set → go lighter */
+  lowerWeight: boolean
+  /** no history: weight is REPD's rough starting estimate (or null = find it) */
+  firstTime: boolean
+  estimated: boolean
   lastSummary: string | null
+}
+
+/**
+ * Rough, deliberately conservative starting loads for people with no history.
+ * Ratio = load ÷ bodyweight for ~8 reps for an intermediate man (dumbbells are per hand).
+ * Machines/cables are left out on purpose: stack numbers differ between machines.
+ * Starting too light costs one session; too heavy risks injury — the rep rules then correct it.
+ */
+const START_RATIO: Record<string, { r: number; lower?: boolean; db?: boolean }> = {
+  'bench press': { r: 0.55 },
+  'incline bench': { r: 0.45 },
+  'close-grip bench': { r: 0.45 },
+  'overhead press': { r: 0.35 },
+  'barbell row': { r: 0.5 },
+  'squat': { r: 0.7, lower: true },
+  'front squat': { r: 0.55, lower: true },
+  'deadlift': { r: 0.9, lower: true },
+  'romanian deadlift': { r: 0.6, lower: true },
+  'hip thrust': { r: 0.8, lower: true },
+  'barbell curl': { r: 0.2 },
+  'skull crushers': { r: 0.18 },
+  'incline db press': { r: 0.18, db: true },
+  'db bench press': { r: 0.2, db: true },
+  'one-arm db row': { r: 0.25, db: true },
+  'lateral raise': { r: 0.06, db: true },
+  'hammer curl': { r: 0.1, db: true },
+  'incline db curl': { r: 0.08, db: true },
+  'shrug': { r: 0.25, db: true },
+  'bulgarian split squat': { r: 0.1, db: true, lower: true },
+  'walking lunge': { r: 0.1, db: true, lower: true },
+}
+
+export function estimateStart(ex: ExerciseDef, p: Profile): number | null {
+  const k = START_RATIO[ex.name.toLowerCase()]
+  if (!k || !p.weightKg) return null
+  const exp = p.experience === 'beginner' ? 0.6 : p.experience === 'advanced' ? 1.25 : 1
+  const sex = p.sex === 'female' ? (k.lower ? 0.7 : 0.55) : 1
+  const age = p.age >= 50 ? 0.85 : p.age < 18 ? 0.8 : 1
+  // Ratios are for ~8 reps; scale to this exercise's top rep target with Epley.
+  const top = ex.repMax ?? 10
+  const reps = (1 + 8 / 30) / (1 + top / 30)
+  const raw = p.weightKg * k.r * exp * sex * age * reps
+  const step = k.db ? 1 : 2.5
+  const w = Math.floor(raw / step) * step
+  return k.db ? Math.max(1, w) : Math.max(20, w) // empty Olympic bar = 20 kg
 }
 
 /**
  * Double progression:
  *  - hit the TOP of the rep range on ALL sets at the same weight → add weight next time
+ *  - missed the BOTTOM of the range on ALL sets → about 10% lighter next time
  *  - "Max" rep exercises: add weight once every set passes 10 reps
  */
 export function suggest(ex: ExerciseDef, history: Workout[], p: Profile, deload: boolean): Suggestion {
   const last = lastLogFor(ex, history)
   const nSets = deload ? Math.max(1, Math.ceil(ex.sets / 2)) : ex.sets
   if (!last) {
-    return { weight: ex.startWeight, reps: Array(nSets).fill(ex.repMax == null ? null : ex.repMin), addWeight: false, lastSummary: null }
+    const est = ex.startWeight == null && !ex.bodyweight ? estimateStart(ex, p) : null
+    return { weight: ex.startWeight ?? est, reps: Array(nSets).fill(ex.repMax == null ? null : ex.repMin), addWeight: false, lowerWeight: false, firstTime: true, estimated: est != null && ex.startWeight == null, lastSummary: null }
   }
   const sets = doneSets(last)
   const weights = sets.map((s) => s.weight ?? 0)
@@ -70,14 +122,18 @@ export function suggest(ex: ExerciseDef, history: Workout[], p: Profile, deload:
   const topWeight = Math.max(...weights)
   const enoughSets = sets.length >= Math.min(ex.sets, last.targetSets)
   let addWeight = false
+  let lowerWeight = false
   if (sameWeight && enoughSets) {
     if (ex.repMax == null) addWeight = sets.every((s) => (s.reps ?? 0) > 10)
     else addWeight = sets.every((s) => (s.reps ?? 0) >= ex.repMax!)
   }
+  if (sameWeight && ex.repMax != null && topWeight > 0 && sets.every((s) => (s.reps ?? 0) < ex.repMin)) lowerWeight = true
   if (deload) addWeight = false
-  const weight = addWeight ? round(topWeight + incrementFor(ex, p)) : topWeight
-  const reps = Array.from({ length: nSets }, (_, i) => (addWeight ? (ex.repMax == null ? null : ex.repMin) : (sets[i]?.reps ?? sets[sets.length - 1]?.reps ?? ex.repMin)))
-  return { weight, reps, addWeight, lastSummary: summarize(sets, !!ex.bodyweight) }
+  const inc = incrementFor(ex, p)
+  const lighter = Math.max(0, Math.floor((topWeight * 0.9) / inc) * inc)
+  const weight = addWeight ? round(topWeight + inc) : lowerWeight ? round(Math.min(lighter, topWeight - inc)) : topWeight
+  const reps = Array.from({ length: nSets }, (_, i) => (addWeight || lowerWeight ? (ex.repMax == null ? null : ex.repMin) : (sets[i]?.reps ?? sets[sets.length - 1]?.reps ?? ex.repMin)))
+  return { weight, reps, addWeight, lowerWeight, firstTime: false, estimated: false, lastSummary: summarize(sets, !!ex.bodyweight) }
 }
 
 export function summarize(sets: SetLog[], bodyweight: boolean): string {

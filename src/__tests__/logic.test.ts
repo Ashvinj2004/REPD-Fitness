@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { unzipSync, strFromU8 } from 'fflate'
 import type { ExerciseDef, Profile, Program, Workout } from '../lib/db'
 import { computeTargets, mifflinRMR, waterTarget, coach } from '../lib/nutrition'
-import { e1rm, nextDayIndex, suggest, computeProgressed } from '../lib/training'
+import { e1rm, estimateStart, nextDayIndex, suggest, computeProgressed } from '../lib/training'
 import { generateCustom, generateProgram, trainingDaysPerWeek, weeklySetsByMuscle } from '../lib/programs'
 import { parseReps, parseRest, rowsToDays } from '../lib/planImport'
 import { parseScanText } from '../lib/media'
@@ -62,6 +62,37 @@ describe('double progression', () => {
     const a = W('2026-01-01', 'd', [{ e: bench, sets: [[50, 7]] }])
     const b = W('2026-01-04', 'd', [{ e: bench, sets: [[52.5, 5]] }])
     expect(computeProgressed(b, [a])).toEqual(['b'])
+  })
+})
+
+describe('starting weights for new users', () => {
+  const ex = (name: string, repMin = 8, repMax: number | null = 10): ExerciseDef => ({ id: name, name, sets: 3, repMin, repMax, restSec: 120, notes: '', startWeight: null, compound: true })
+  it('estimates conservative free-weight loads from bodyweight', () => {
+    const w = estimateStart(ex('Bench press'), profile)! // 80 kg intermediate man, 8–10 reps
+    expect(w).toBeGreaterThanOrEqual(35)
+    expect(w).toBeLessThanOrEqual(45)
+    expect(w % 2.5).toBe(0)
+  })
+  it('scales down for beginners and women, never below an empty bar', () => {
+    const man = estimateStart(ex('Squat'), profile)!
+    expect(estimateStart(ex('Squat'), { ...profile, experience: 'beginner' })!).toBeLessThan(man)
+    expect(estimateStart(ex('Bench press'), { ...profile, sex: 'female', weightKg: 55, experience: 'beginner' })).toBe(20)
+  })
+  it('leaves machines and cables blank (stack numbers differ)', () => {
+    expect(estimateStart(ex('Lat pulldown'), profile)).toBeNull()
+    expect(estimateStart(ex('Leg press'), profile)).toBeNull()
+  })
+  it('uses the estimate on first sight, flagged as such', () => {
+    const s = suggest(ex('Squat'), [], profile, false)
+    expect(s.firstTime).toBe(true)
+    expect(s.estimated).toBe(true)
+    expect(s.weight).toBe(estimateStart(ex('Squat'), profile))
+  })
+  it('suggests ~10% lighter after missing the bottom of the range on every set', () => {
+    const s = suggest(bench, [W('2026-01-01', 'd', [{ e: bench, sets: [[60, 4], [60, 3], [60, 3], [60, 3]] }])], profile, false)
+    expect(s.lowerWeight).toBe(true)
+    expect(s.weight).toBe(52.5)
+    expect(s.reps).toEqual([5, 5, 5, 5])
   })
 })
 

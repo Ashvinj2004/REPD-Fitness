@@ -8,7 +8,7 @@ REPD gives general guidance, not medical advice. Each rule below links to the so
 |---|---|---|
 | Resting metabolic rate (no scan) | **Mifflin-St Jeor** | A systematic review found it predicts RMR within 10% of measured values in more non-obese and obese adults than other common equations ([Frankenfield 2005](https://consensus.app/papers/details/w:faf37f19-ff80-45a8-aeca-8eace0acd4b5/)). A later validation in 337 adults found it unbiased ([Frankenfield 2013](https://consensus.app/papers/details/w:149293fa-ea51-4c57-81cd-8916d399f541/)). |
 | RMR when a scan gives fat-free mass | **Ten-Haaf FFM equation** (or the scan's own BMR) | The most accurate and precise equation in a 2023 meta-analysis of athletes ([O'Neill 2023](https://consensus.app/papers/details/w:324961fd-9cdb-4d93-9455-630d5f4fcdf7/)). Prediction equations tend to *underestimate* RMR in trained people ([Jagim 2017](https://consensus.app/papers/details/w:9ae5b1f2-dffd-4bb5-988c-cacca8ff4fdb/)). |
-| Activity multiplier (includes lifting) | 1.35 / 1.5 / 1.65 / 1.8 | Calibrated so an 80 kg, lightly active lifter lands near 2,700 kcal maintenance. That matches the original spreadsheet plan (2,750 training / 2,400 rest). |
+| Activity multiplier (includes lifting) | 1.35 / 1.5 / 1.65 / 1.8 | Calibrated so a typical 80 kg, lightly active lifter lands near 2,700 kcal maintenance. The weight coach then corrects for the individual. |
 | Fat-loss deficit | ~20%, **capped at 500 kcal/day** | Deficits of about 500 kcal/day or more stopped lean-mass gains during resistance training ([Murphy 2021](https://consensus.app/papers/details/w:257eeecb-53fd-42c1-b9dd-2462fcde1bf4/)). |
 | Lean bulk | +200–350 kcal/day | A small surplus limits fat gain. The coach then adjusts based on your rate of gain. |
 | Safety floor | Never below RMR, 1,500 (men) or 1,200 (women) | Conservative clinical floor. |
@@ -49,6 +49,7 @@ REPD gives general guidance, not medical advice. Each rule below links to the so
 | Progression | Double progression: top of the range on all sets at one weight → +2.5 kg compound, +1.25 kg small. "Max" sets: add weight once every set passes 10 reps | From the original spreadsheet rules. |
 | Effort | Stop 1–2 reps short of failure. Only the last isolation set goes to failure | From the spreadsheet rules, shown in exercise notes. |
 | Deload | Every 6–8 weeks (default 7): same exercises, about half the sets | From the spreadsheet rules. |
+| Starting weights | Free-weight lifts: conservative bodyweight × lift ratio, scaled for sex, experience, age and the rep target (Epley). Machines: none, because stack numbers differ between machines | A heuristic, deliberately light. Self-corrects: all sets at the top of the range → +weight, all sets below the bottom → about 10% lighter. |
 | Estimated 1RM | Epley: w × (1 + reps/30) | Most accurate under about 10 reps. |
 
 ## Known limits

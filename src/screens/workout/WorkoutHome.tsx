@@ -57,7 +57,7 @@ export function WorkoutHome({ profile, program, workouts }: { profile: Profile; 
 
   function suggestMeta(ex: ExerciseDef) {
     const s = suggest(ex, workouts, profile, dl.active)
-    return { addWeight: s.addWeight, last: s.lastSummary, notes: ex.notes }
+    return { addWeight: s.addWeight, lowerWeight: s.lowerWeight, firstTime: s.firstTime, estimated: s.estimated, bodyweight: !!ex.bodyweight, last: s.lastSummary, notes: ex.notes }
   }
 
   async function logRest() {
@@ -155,6 +155,8 @@ export function WorkoutHome({ profile, program, workouts }: { profile: Profile; 
                       </div>
                     </div>
                     {s.addWeight && <Badge>↑ add weight</Badge>}
+                    {s.lowerWeight && <Badge tone="warn">↓ go lighter</Badge>}
+                    {s.firstTime && <Badge tone="cyan">new</Badge>}
                   </div>
                 )
               })}

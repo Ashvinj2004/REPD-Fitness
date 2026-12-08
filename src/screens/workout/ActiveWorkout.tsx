@@ -13,7 +13,7 @@ export interface Draft {
   startedAt: number
   deload: boolean
   exercises: ExLog[]
-  meta: Record<string, { addWeight: boolean; last: string | null; notes: string }>
+  meta: Record<string, { addWeight: boolean; lowerWeight?: boolean; firstTime?: boolean; estimated?: boolean; bodyweight?: boolean; last: string | null; notes: string }>
 }
 
 /** Draft-only flag: the user typed into this set (vs. values pre-filled from last session). */
@@ -136,7 +136,15 @@ export function ActiveWorkout({ draft: initial, profile, history, onMinimize }: 
                   </div>
                 </div>
                 {meta?.addWeight && <Badge>↑ add weight</Badge>}
+                {meta?.lowerWeight && <Badge tone="warn">↓ go lighter</Badge>}
               </div>
+              {meta?.firstTime && (
+                <div className="mt-2 rounded-2xl bg-cyan/[0.06] border border-cyan/20 px-3 py-2 text-[12px] text-[#bdeffa]">
+                  <b>First time?</b> Do 1–2 light warm-up sets, then pick a weight where you’d have 2–3 reps left at the top of the range.{' '}
+                  {meta.estimated ? 'The weight shown is a rough, on-the-light-side guess from your bodyweight — change it freely.' : meta.bodyweight ? '' : 'Machines differ, so find your own number.'} REPD adjusts it next session from your reps.
+                </div>
+              )}
+              {meta?.lowerWeight && <div className="mt-2 text-[12px] text-warn">You missed the bottom of the rep range on every set last time, so this is about 10% lighter. Build back up from here.</div>}
               {(meta?.last || meta?.notes) && (
                 <div className="mt-2 text-[13px] space-y-0.5">
                   {meta.last && (

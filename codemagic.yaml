@@ -3,6 +3,29 @@
 # One-time setup is in STORE.md ("iOS: cloud builds with Codemagic").
 
 workflows:
+  # Free sanity check — no Apple Developer account needed. Compiles the iPhone app for the simulator
+  # (unsigned) to prove the iOS project builds. Run it after big changes.
+  ios-check:
+    name: iOS build check (no Apple account)
+    max_build_duration: 45
+    instance_type: mac_mini_m2
+    environment:
+      node: 22
+      xcode: latest
+    scripts:
+      - name: Install & build web app
+        script: |
+          npm ci
+          npm run build
+      - name: Sync Capacitor iOS project
+        script: npx cap sync ios
+      - name: Compile for iOS Simulator (unsigned)
+        script: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios-check CODE_SIGNING_ALLOWED=NO build | tail -n 60
+          test ${PIPESTATUS[0]} -eq 0
+    artifacts:
+      - build/ios-check/Build/Products/Debug-iphonesimulator/*.app
+
   ios-release:
     name: iOS → TestFlight
     max_build_duration: 60
