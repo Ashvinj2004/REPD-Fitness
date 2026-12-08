@@ -102,7 +102,7 @@ export async function askRepd(input: { text?: string; imageDataUrl?: string | nu
   parts.push({ type: 'text', text: input.text?.trim() ? `Meal: ${input.text.trim()}` : 'Estimate the meal in this photo.' })
   try {
     const res = await Promise.race([model.generateContent(parts), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), 45_000))])
-    return sanitizeEstimate(JSON.parse(res.response.text()))
+    return capConfidence(sanitizeEstimate(JSON.parse(res.response.text())), input.text ?? '')
   } catch (e) {
     const msg = String((e as Error).message ?? e)
     throw new Error(friendlyAiError(msg))
@@ -117,4 +117,10 @@ export function friendlyAiError(msg: string): string {
   if (/RESOURCE_EXHAUSTED|quota|\[429|rate limit/i.test(msg)) return 'The free AI limit is used up for now. Try again in a minute, or log it manually.'
   if (/not found for API version|model.*not found|\[404/i.test(msg)) return 'That AI model isn’t available on this project. Set VITE_GEMINI_MODEL to a model your project supports.'
   return 'Couldn’t get an estimate. Try describing it differently, or log it manually.'
+}
+
+/** "High confidence" only when the user actually gave weights/volumes; otherwise it's an assumed portion. */
+export function capConfidence(e: AiEstimate, text: string): AiEstimate {
+  const weighed = /\d+(\.\d+)?\s*(g|gm|gms|grams?|kg|ml|l)\b/i.test(text)
+  return e.confidence === 'high' && !weighed ? { ...e, confidence: 'medium' } : e
 }

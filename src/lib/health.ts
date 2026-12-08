@@ -9,13 +9,16 @@ import { kvGet, kvSet } from './db'
 
 export const isNative = () => Capacitor.isNativePlatform()
 
-const plugin = async () => (await import('@capgo/capacitor-health')).Health
+// Return the *module*, never the plugin object itself, from an async function: Capacitor plugin objects are
+// proxies, so `await`ing one makes JS call `Health.then()`, which Capacitor treats as a (missing) native method.
+const healthModule = () => import('@capgo/capacitor-health')
 const READ = ['steps', 'calories', 'distance'] as const
 
 export async function healthAvailable(): Promise<{ available: boolean; reason?: string }> {
   if (!isNative()) return { available: false, reason: 'Only in the REPD phone app.' }
   try {
-    return await (await plugin()).isAvailable()
+    const { Health } = await healthModule()
+    return await Health.isAvailable()
   } catch (e) {
     return { available: false, reason: (e as Error).message }
   }
@@ -23,7 +26,7 @@ export async function healthAvailable(): Promise<{ available: boolean; reason?: 
 
 /** Opens the system permission screen. Returns true if steps access was granted. */
 export async function connectHealth(): Promise<boolean> {
-  const H = await plugin()
+  const { Health: H } = await healthModule()
   const r = await H.requestAuthorization({ read: [...READ], write: [] })
   const ok = r.readAuthorized.includes('steps')
   await kvSet('healthConnected', ok)
@@ -36,7 +39,7 @@ export async function isHealthConnected(): Promise<boolean> {
 
 async function sum(dataType: (typeof READ)[number], start: Date, end: Date): Promise<number | null> {
   try {
-    const H = await plugin()
+    const { Health: H } = await healthModule()
     const { samples } = await H.readSamples({ dataType, startDate: start.toISOString(), endDate: end.toISOString(), limit: 5000 })
     if (!samples.length) return null
     return samples.reduce((a: number, s: { value: number }) => a + (s.value ?? 0), 0)
@@ -60,7 +63,7 @@ export async function stepsToday(): Promise<number | null> {
   const start = new Date()
   start.setHours(0, 0, 0, 0)
   try {
-    const H = await plugin()
+    const { Health: H } = await healthModule()
     const { samples } = await H.queryAggregated({ dataType: 'steps', startDate: start.toISOString(), endDate: new Date().toISOString(), bucket: 'day', aggregation: 'sum' })
     if (!samples.length) return null
     return Math.round(samples.reduce((a: number, s: { value: number }) => a + (s.value ?? 0), 0))

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { friendlyAiError, rescale, sanitizeEstimate } from '../lib/ai'
+import { capConfidence, friendlyAiError, rescale, sanitizeEstimate } from '../lib/ai'
 
 describe('AI estimate sanitising', () => {
   it('keeps consistent items as-is', () => {
@@ -32,5 +32,11 @@ describe('AI estimate sanitising', () => {
     expect(friendlyAiError('…:generateContent: [401 ] Firebase App Check token is invalid.')).toMatch(/App Check/)
     // "generateContent" contains "rate" — must not be mistaken for a rate limit
     expect(friendlyAiError('…:generateContent: [500 ] internal')).toMatch(/Couldn’t get an estimate/)
+  })
+  it('only allows "high" confidence when weights or volumes were given', () => {
+    const e = { items: [], confidence: 'high' as const, note: '' }
+    expect(capConfidence(e, '2 boiled eggs and toast').confidence).toBe('medium')
+    expect(capConfidence(e, 'oats 50 g with 200 ml milk').confidence).toBe('high')
+    expect(capConfidence(e, '150g chicken').confidence).toBe('high')
   })
 })
