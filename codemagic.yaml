@@ -1,0 +1,68 @@
+# Cloud builds for the store apps (https://codemagic.io — free tier includes macOS build minutes).
+# iOS can't be built on Windows, so this builds + signs the iPhone app on Codemagic's Macs and uploads it to TestFlight.
+# One-time setup is in STORE.md ("iOS: cloud builds with Codemagic").
+
+workflows:
+  ios-release:
+    name: iOS → TestFlight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: REPD App Store Connect key   # name of the API key you add in Codemagic → Team integrations
+    environment:
+      groups:
+        - firebase                                     # VITE_FIREBASE_* variables (see .env.example)
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: app.repd.tracker
+      node: 22
+      xcode: latest
+    scripts:
+      - name: Install & build web app
+        script: |
+          npm ci
+          npm run build
+      - name: Sync Capacitor iOS project
+        script: npx cap sync ios
+      - name: Signing profiles
+        script: xcode-project use-profiles
+      - name: Build number
+        script: |
+          cd ios/App
+          agvtool new-version -all $(($(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo 0) + 1))
+      - name: Build IPA
+        script: xcode-project build-ipa --project "ios/App/App.xcodeproj" --scheme "App"
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+
+  android-release:
+    name: Android → Play (internal testing)
+    max_build_duration: 60
+    instance_type: linux_x2
+    environment:
+      groups:
+        - firebase
+      android_signing:
+        - repd_upload_key                              # upload keystore you add in Codemagic → Code signing
+      node: 22
+      java: 21
+    scripts:
+      - name: Install & build web app
+        script: |
+          npm ci
+          npm run build
+          npx cap sync android
+      - name: Build AAB
+        script: |
+          cd android
+          ./gradlew bundleRelease
+    artifacts:
+      - android/app/build/outputs/bundle/release/*.aab
+    publishing:
+      google_play:
+        credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
+        track: internal

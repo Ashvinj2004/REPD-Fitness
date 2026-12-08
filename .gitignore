@@ -1,0 +1,15 @@
+node_modules
+dist
+dev-dist
+.env
+.env.local
+.firebase
+*.log
+# Capacitor generated
+android/app/build
+android/.gradle
+android/local.properties
+ios/App/CapApp-SPM/symlinks
+ios/App/App/public
+android/app/src/main/assets/public
+tsconfig.tsbuildinfo

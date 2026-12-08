@@ -1,0 +1,70 @@
+(<] Body Composition Analysis Report 2,
+Test User ID: 000000 Gender: Male Age: 25 Height: 178 cm Date: Dec 7, 2026, 8:58 PM
+1. Body Composition Analysis 5. ActiveX Body Score
+[| essrmeni09 | Proporionaiweigni 0)
+771 00 Points
+Weight 84.1 (55.3 - 74.9) 100.00 High
+* The total score reflects the evaluated value of body
+Fat Mass 15.30 (7.8 - 15.6) 18.19 High composition,
+Bone Mass 33(28-35) 417 standard A muscular person may get more than 100 points.
+Protein Mass 12(9.8-11.9) 15.15 Excellent 6. Weight Control
+Water Weight 49.6 (36.5 - 44.7) 56.19 Standard
+Recommended Target Weight 65.1kg
+Muscle Mass 61.2 (47 - 64.6) 71.34 Standard Weight Control 77k
+Skeletal Muscle 37.9(27.8 - 34) 43.43 Excellent Fat Control -7.7kg
+| Muscle Control 0Okg
+2. Muscle Fat Analysis
+I Low Standard High 7. Obesity Assessment
+Weight (kg) om ww sm om We NS MW WW Visceral Fat Grade
+(55.3-74.9) EE —————— 5
+84.1 rr  — J —
+| Coa Co Co
+Skeletal Muscle (kg) ® & 8 & 90 95 a0 105 10 19 ws 18 ey 1 ered 9 Gd
+(27.8-34) —————
+Body Fat Rate
+37.9
+| Co [a [EE 23
+Fat Mass (kg) woe wos om ww wm wm O
+(7.8-15.6) ee -——————————— Thin jg Stnded 5g High
+15.30
+. . Obesity (Current Weight / Target Weight)
+3. Obesity Analysis 121%
+BMI (kg/m?) LTE FE TE TE J HE I A}
+(18.5-23) EE  m—— 8 Body Type Assessment
+! | 267 Fat Ratio (%)
+BodyFatRate(%) © © & ¢ 0 nw 5 ow mn om om
+(10-20) EE —————————
+182 Edematous Overweight Muscular
+obese. muscular overweight
+4. Muscle Balance Segmental Fat Analysis
+31kg 31k 1.1kg 11k »
+100% 100%, 183.3% 183.3%
+Standard [a Standard [Fr high Lack of — Standard
+exercise muscular
+2.869 9.549
+105.5% 231.7% 0
+Standard High
+Lean Lean muscular Muscular
+9.5kg 9.8kg 2.5kg 2.4kg
+107.9% No 111.3% 156.2% pd IN 150%
+Standard Excellent Standard Standard re 2 Skeletal Muscle bg)
+9. Other Indicators
+10. Body Composition History
+Weight (go) 841 Basal metabolic rate 1802 Keal
+LJ (1534 - 2114)
+Fat-free body weight 68.8 kg
+(16-652
+SMM kg) 379 !
+Skeletal Muscle Subcutaneous fat 208%
+Mass 8-208)
+SMR a) a SMI 86 kg/m’
+Skeletal Muscle ”
+Rate Body age 24
+FM [ERE
+Fat Mass WHR 09
+(08-09)
+BFR (9%) 3 ICW (Intracellular water) 27.9kg
+Body Fat Rate (202-302)
+ECW (Extracellular water) 165kg
+Date Dec7,2026 (123-186)
+Time 08:56 PM

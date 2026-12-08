@@ -1,0 +1,7 @@
+# Keep Unix line endings in the repo (gradlew & shell scripts must be LF for Linux/macOS CI)
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jar binary
+*.xlsx binary
+*.woff2 binary
