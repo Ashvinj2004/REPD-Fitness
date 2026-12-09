@@ -43,7 +43,7 @@ export function TrainerHome({ profile }: { profile: Profile }) {
   }, [load])
 
   return (
-    <Screen kicker={profile.name ? `Coach ${profile.name}` : 'Trainer'} title={at ? 'My clients' : 'Trainer'}>
+    <Screen kicker={profile.name ? `Trainer · ${profile.name}` : 'Trainer'} title={at ? 'My clients' : 'Trainer'}>
       {!cloud.user ? (
         <Card className="text-[14px] text-dim">Sign in with Google in the Me tab to see your clients.</Card>
       ) : !at ? (
@@ -103,7 +103,7 @@ export function TrainerHome({ profile }: { profile: Profile }) {
                 <div className="flex-1 min-w-0">
                   <div className="font-semibold truncate">{m.name}</div>
                   <div className="text-[12px] text-dim">
-                    {m.stats ? `${m.stats.workoutsThisMonth} workouts this month` : m.plan}
+                    {m.stats ? `${m.stats.workoutsThisMonth} workout${m.stats.workoutsThisMonth === 1 ? '' : 's'} this month` : m.plan}
                     {m.endDate && ` · until ${fmtDate(m.endDate)}`}
                   </div>
                 </div>

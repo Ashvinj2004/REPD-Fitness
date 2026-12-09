@@ -47,7 +47,11 @@ export function GymCard({ gym, distanceKm, mine, onClick }: { gym: GymListing; d
         <div className="absolute bottom-3 left-4 right-4">
           <div className="font-display text-[21px] font-bold leading-tight flex items-center gap-1.5">
             <span className="truncate">{gym.name}</span>
-            <span className="text-acid text-[16px] shrink-0" title="Verified">✓</span>
+            {gym.status === 'verified' && (
+              <span className="text-acid text-[16px] shrink-0" title="Verified">
+                ✓
+              </span>
+            )}
           </div>
           {gym.address && <div className="text-[12px] text-white/70 truncate">{gym.address}</div>}
         </div>
@@ -114,7 +118,7 @@ export function GymPageBody({ gym, photos, distanceKm }: { gym: GymListing; phot
 
       <div>
         <div className="flex items-center gap-2 flex-wrap text-[12px]">
-          <span className="h-6 px-2 rounded-full bg-acid/12 text-acid border border-acid/30 font-bold flex items-center">✓ VERIFIED</span>
+          {gym.status === 'verified' ? <span className="h-6 px-2 rounded-full bg-acid/12 text-acid border border-acid/30 font-bold flex items-center">✓ VERIFIED</span> : <span className="h-6 px-2 rounded-full bg-warn/10 text-warn border border-warn/30 font-bold flex items-center">NOT VERIFIED YET</span>}
           {status && <span className={cx('font-semibold', status.open ? 'text-acid' : 'text-dim')}>● {status.label}</span>}
           {distanceKm !== undefined && <span className="text-dim num">· {distanceKm} km away</span>}
         </div>
@@ -148,7 +152,7 @@ export function GymPageBody({ gym, photos, distanceKm }: { gym: GymListing; phot
                 <div key={i} className={cx('rounded-2xl border p-3.5', save >= 10 ? 'border-acid/40 bg-acid/[0.05]' : 'border-line bg-surface')}>
                   <div className="text-[12px] text-dim">{planLabel(p.months)}</div>
                   <div className="font-display text-[22px] font-bold num leading-tight mt-0.5">{money(gym.currency, p.price)}</div>
-                  <div className="text-[12px] mt-1 truncate">{p.name}</div>
+                  {p.name.toLowerCase() !== planLabel(p.months).toLowerCase() && <div className="text-[12px] mt-1 truncate">{p.name}</div>}
                   {perMo && p.months > 1 && <div className="text-[11px] text-dim num">{money(gym.currency, perMo)}/mo</div>}
                   {save >= 5 && <div className="text-[11px] text-acid font-semibold mt-0.5">Save {save}%</div>}
                 </div>

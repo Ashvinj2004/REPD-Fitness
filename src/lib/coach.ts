@@ -73,7 +73,11 @@ export async function leaveAsTrainer(gymId: string): Promise<void> {
 export async function myClients(gymId: string): Promise<GymMember[]> {
   const { fs, user } = need()
   const snap = await getDocs(query(collection(fs, 'gyms', gymId, 'members'), where('trainerUid', '==', user.uid)))
-  return snap.docs.map((d) => d.data() as GymMember).sort((a, b) => a.name.localeCompare(b.name))
+  // Only current members: once a membership ends (after the cool-off) the trainer can't see their data anyway.
+  return snap.docs
+    .map((d) => d.data() as GymMember)
+    .filter((m) => m.status === 'active' && (m.accessUntil ?? 0) > Date.now())
+    .sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /** The member's consent record, or null if they haven't shared with you (yet). */

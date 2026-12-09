@@ -189,7 +189,7 @@ export function ExpiredScreen({ gym, member, onChanged }: { gym: GymListing; mem
       >
         Leave gym & browse gyms
       </Button>
-      <p className="text-[12px] text-faint">Member features end {GRACE_DAYS} days after your plan’s last day.</p>
+      {!ended && <p className="text-[12px] text-faint">Member features end {GRACE_DAYS} days after your plan’s last day.</p>}
     </Card>
   )
 }

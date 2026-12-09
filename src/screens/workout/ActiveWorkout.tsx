@@ -238,7 +238,7 @@ export function ActiveWorkout({ draft: initial, profile, history, onMinimize }: 
                 <p className="text-dim text-[14px] mt-2">
                   {keptSets === total
                     ? 'Every set logged. Nice work.'
-                    : `Saving ${keptSets} of ${total} sets from ${keptExercises} exercise${keptExercises === 1 ? '' : 's'}${skippedExercises ? `, ${skippedExercises} skipped` : ''}. That’s fine — it still counts, and next time picks up where the plan goes next.`}
+                    : `Saving ${keptSets} of ${total} sets from ${keptExercises} exercise${keptExercises === 1 ? '' : 's'}${skippedExercises ? `, ${skippedExercises} exercise${skippedExercises === 1 ? '' : 's'} skipped` : ''}. That’s fine — it still counts, and next time picks up where the plan goes next.`}
                 </p>
                 <p className="text-faint text-[12px] mt-2">Saved: sets you ticked ✓ or typed numbers into. Untouched pre-filled sets are left out.</p>
               </>

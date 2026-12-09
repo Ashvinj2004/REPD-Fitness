@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Activity, DayDef, Experience, Goal, Profile, Program, Scan, Sex, Split } from '../lib/db'
 import { patch, save } from '../lib/db'
 import { ymd } from '../lib/dates'
@@ -48,7 +48,12 @@ export function Onboarding({ existing = null }: { existing?: Profile | null }) {
   const [step, setStep] = useState<Step>('welcome')
   // A trainer/owner switching to "I train" comes back here with role already set: skip the picker.
   const [role, setRole] = useState<Role | null>(existing?.role === 'lifter' ? 'lifter' : null)
-  const [p, setP] = useState<Profile>(() => ({ ...defaultProfile(), ...(existing?.role === 'lifter' && existing.name ? { name: existing.name } : {}) }))
+  const [p, setP] = useState<Profile>(() => ({ ...defaultProfile(), name: existing?.name || (cloud.user?.name ?? '').split(' ')[0] || '' }))
+  // Signed in after the screen opened: fill in the first name from Google (only if they haven't typed one).
+  useEffect(() => {
+    const first = (cloud.user?.name ?? '').split(' ')[0]
+    if (first) setP((x) => (x.name ? x : { ...x, name: first }))
+  }, [cloud.user?.name])
   const [scan, setScan] = useState<Omit<Scan, 'id' | 'updatedAt'> | null>(null)
   const [scanAuto, setScanAuto] = useState(false)
   const [split, setSplit] = useState<Split | null>(null)
@@ -59,7 +64,11 @@ export function Onboarding({ existing = null }: { existing?: Profile | null }) {
   const up = (c: Partial<Profile>) => setP((x) => ({ ...x, ...c }))
   const idx = ORDER.indexOf(step)
   const next = () => setStep(ORDER[Math.min(ORDER.length - 1, idx + 1)])
-  const back = () => setStep(ORDER[Math.max(0, idx - 1)])
+  const back = () => {
+    // From the first lifter step, go back to "How will you use REPD?" (unless they came from switching roles in Me).
+    if (step === 'basics' && existing?.role !== 'lifter') return setRole(null)
+    setStep(ORDER[Math.max(0, idx - 1)])
+  }
 
   const days = useMemo<DayDef[]>(() => {
     if (imported) return imported

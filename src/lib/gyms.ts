@@ -199,13 +199,34 @@ export async function findGyms(radiusKm = 5, known?: { lat: number; lon: number 
       return { gyms, at, partial: false }
     }
   }
-  const results = await Promise.allSettled([fromPhoton(at, radiusKm), fromNominatim(at, radiusKm), fromOverpass(at, radiusKm)])
-  const ok = results.filter((r): r is PromiseFulfilledResult<OsmElement[]> => r.status === 'fulfilled')
-  if (!ok.length) throw new Error('The free map services aren’t answering right now. Try again in a minute. REPD gyms above still work.')
-  const gyms = withDist(mergeGyms(parseGyms(ok.flatMap((r) => r.value), at, 200)))
+  // Don't wait for the slowest service: once one has answered, give the others ~2.5 s more, then show what we have.
+  const sources = [fromPhoton(at, radiusKm), fromNominatim(at, radiusKm), fromOverpass(at, radiusKm)]
+  const got: OsmElement[][] = []
+  let failed = 0
+  await new Promise<void>((done) => {
+    let grace: ReturnType<typeof setTimeout> | null = null
+    const settle = () => {
+      if (got.length + failed === sources.length) return done()
+      if (got.length && !grace) grace = setTimeout(done, 2500)
+    }
+    sources.forEach((p) =>
+      p.then(
+        (r) => {
+          got.push(r)
+          settle()
+        },
+        () => {
+          failed++
+          settle()
+        },
+      ),
+    )
+  })
+  if (!got.length) throw new Error('The free map services aren’t answering right now. Try again in a minute. REPD gyms above still work.')
+  const gyms = withDist(mergeGyms(parseGyms(got.flat(), at, 200)))
   await kvSet('gyms.cache', { gyms, at, savedAt: Date.now() })
   writeArea(key, gyms)
-  return { gyms, at, partial: ok.length < results.length }
+  return { gyms, at, partial: got.length < sources.length }
 }
 
 export const cachedGyms = () => kvGet<{ gyms: Gym[]; at: { lat: number; lon: number }; savedAt: number }>('gyms.cache')

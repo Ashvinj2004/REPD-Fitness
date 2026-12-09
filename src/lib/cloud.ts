@@ -1,8 +1,8 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app'
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, CustomProvider } from 'firebase/app-check'
-import { getAuth, initializeAuth, indexedDBLocalPersistence, GoogleAuthProvider, signInWithCredential, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut as fbSignOut, type Auth, type User } from 'firebase/auth'
+import { connectAuthEmulator, getAuth, initializeAuth, indexedDBLocalPersistence, GoogleAuthProvider, signInWithCredential, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut as fbSignOut, type Auth, type User } from 'firebase/auth'
 import { Capacitor } from '@capacitor/core'
-import { getFirestore, initializeFirestore, memoryLocalCache, addDoc, serverTimestamp, doc, setDoc, collection, getDocs, query, where, type Firestore } from 'firebase/firestore'
+import { connectFirestoreEmulator, getFirestore, initializeFirestore, memoryLocalCache, addDoc, serverTimestamp, doc, setDoc, collection, getDocs, query, where, type Firestore } from 'firebase/firestore'
 import { useSyncExternalStore } from 'react'
 import { db, kvGet, kvSet, setPusher, SYNCED_TABLES, wipeLocalData, type Synced, type SyncedTable } from './db'
 
@@ -65,13 +65,16 @@ export function useCloud(): CloudState {
   )
 }
 
+/** Dev-only: talk to the local Firebase emulators instead of the real project. */
+const EMULATORS = import.meta.env.DEV && import.meta.env.VITE_USE_EMULATORS === '1'
+
 export function initCloud() {
   if (!cloudEnabled || app) return
   // Reuse an existing app if this module is re-run (hot reload) instead of failing.
   const reused = getApps().length > 0
   app = reused ? getApp() : initializeApp(cfg)
   // App Check must start before any other Firebase service (Auth, Firestore, AI).
-  if (!reused) setupAppCheck(app)
+  if (!reused && !EMULATORS) setupAppCheck(app)
   // In the store apps, sign-in goes through the phone's native Google account picker (see signIn), so skip
   // the browser pop-up/redirect machinery, which doesn't work inside an app's web view.
   const native = Capacitor.isNativePlatform()
@@ -89,6 +92,11 @@ export function initCloud() {
     fs = initializeFirestore(app, { localCache: memoryLocalCache(), ignoreUndefinedProperties: true })
   } catch {
     fs = getFirestore(app)
+  }
+  if (EMULATORS && !reused) {
+    // Local test mode (npm run dev:emu): fake Google sign-in + a throwaway local database. Never in production builds.
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true })
+    connectFirestoreEmulator(fs, '127.0.0.1', 8080)
   }
   if (!native) getRedirectResult(auth).catch((e) => set({ error: friendly(e) }))
   onAuthStateChanged(auth, (u) => {

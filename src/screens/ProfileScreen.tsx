@@ -233,7 +233,7 @@ export function ProfileScreen({ profile: p, program }: { profile: Profile; progr
             e.target.value = ''
           }}
         />
-        <Button block variant="ghost" onClick={() => setSources(true)}>
+        <Button block variant="ghost" className={cx(!showLifter && 'hidden')} onClick={() => setSources(true)}>
           📚 The science behind REPD
         </Button>
         <Button block variant="ghost" className="!text-bad" onClick={() => setWipe(true)}>

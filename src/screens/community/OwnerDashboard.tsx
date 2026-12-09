@@ -406,6 +406,7 @@ function ActivateSheet({ gym, m, onClose, onDone }: { gym: GymListing; m: GymMem
   const [plan, setPlan] = useState(0)
   const [start, setStart] = useState(defaultStart)
   const [busy, setBusy] = useState(false)
+  const [confirmEnd, setConfirmEnd] = useState(false)
   const p = plans[plan]
   const end = planEndDate(start, p.months)
   return (
@@ -415,7 +416,8 @@ function ActivateSheet({ gym, m, onClose, onDone }: { gym: GymListing; m: GymMem
           {plans.map((x, i) => (
             <button key={i} onClick={() => setPlan(i)} className={cx('w-full flex items-center justify-between px-4 h-14 rounded-2xl border text-left', i === plan ? 'border-acid bg-acid/10' : 'border-line bg-surface-2')}>
               <span>
-                <b>{x.name}</b> <span className="text-dim text-[13px]">· {planLabel(x.months)}</span>
+                <b>{x.name}</b>
+                {x.name.toLowerCase() !== planLabel(x.months).toLowerCase() && <span className="text-dim text-[13px]"> · {planLabel(x.months)}</span>}
               </span>
               {x.price > 0 && <span className="num">{money(gym.currency, x.price)}</span>}
             </button>
@@ -448,20 +450,33 @@ function ActivateSheet({ gym, m, onClose, onDone }: { gym: GymListing; m: GymMem
         >
           Confirm (payment received)
         </Button>
-        {m.status === 'active' && (
-          <Button
-            variant="danger"
-            block
-            disabled={busy}
-            onClick={async () => {
-              await endMember(gym.id, m.uid)
-              toast('Membership ended')
-              onDone()
-            }}
-          >
-            End membership now
-          </Button>
-        )}
+        {m.status === 'active' &&
+          (confirmEnd ? (
+            <div className="space-y-2">
+              <p className="text-[13px] text-bad text-center">End {m.name}’s membership today? Their gym features and trainer access stop right away.</p>
+              <div className="flex gap-2">
+                <Button
+                  variant="danger"
+                  block
+                  disabled={busy}
+                  onClick={async () => {
+                    await endMember(gym.id, m.uid)
+                    toast('Membership ended')
+                    onDone()
+                  }}
+                >
+                  Yes, end it
+                </Button>
+                <Button block onClick={() => setConfirmEnd(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <Button variant="ghost" block disabled={busy} onClick={() => setConfirmEnd(true)}>
+              End membership now
+            </Button>
+          ))}
       </div>
     </Sheet>
   )
