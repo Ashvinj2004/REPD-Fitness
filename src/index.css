@@ -123,3 +123,27 @@ input[type='number'] {
 .pulse-ring {
   animation: pulse-ring 1s ease-out infinite;
 }
+
+/* Intro tour */
+@keyframes intro-scan {
+  0% { top: 6%; opacity: 0; }
+  10% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { top: 90%; opacity: 0; }
+}
+.intro-scan { animation: intro-scan 2.2s ease-in-out infinite; }
+@keyframes intro-pop {
+  0% { opacity: 0; transform: translateY(10px) scale(0.96); }
+  100% { opacity: 1; transform: none; }
+}
+.intro-pop { animation: intro-pop 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes intro-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+.intro-float { animation: intro-float 4s ease-in-out infinite; }
+@keyframes intro-draw { from { stroke-dashoffset: 400; } to { stroke-dashoffset: 0; } }
+.intro-draw { stroke-dasharray: 400; animation: intro-draw 1.6s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .intro-scan, .intro-pop, .intro-float, .intro-draw { animation: none; }
+}

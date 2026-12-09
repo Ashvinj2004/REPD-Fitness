@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Profile, Program } from '../lib/db'
-import { db, save } from '../lib/db'
+import { db, kvSet, save } from '../lib/db'
 import { ymd } from '../lib/dates'
 import { cloudEnabled, signIn, useCloud } from '../lib/cloud'
 import { generateProgram } from '../lib/programs'
@@ -45,6 +45,7 @@ export function StaffSetup({ role, existing, onBack }: { role: Exclude<Role, 'li
     setBusy(true)
     try {
       if (!(await db.program.get('me'))) await save<Program>('program', { id: 'me', split: 'ppl', name: 'Push / Pull / Legs', source: 'auto', days: generateProgram('ppl', 'general', 'beginner') })
+      if (!existing?.onboarded) await kvSet('intro.pending', role) // new account → intro tour once
       await save<Profile>('profile', { ...base, ...existing, name: name.trim(), role, onboarded: true, lifterSetup: existing?.lifterSetup ?? false, cycleStart: existing?.cycleStart ?? ymd() })
     } finally {
       setBusy(false)

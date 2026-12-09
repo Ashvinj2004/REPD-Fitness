@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Activity, DayDef, Experience, Goal, Profile, Program, Scan, Sex, Split } from '../lib/db'
-import { patch, save } from '../lib/db'
+import { kvSet, patch, save } from '../lib/db'
 import { ymd } from '../lib/dates'
 import { ACTIVITY, GOALS, computeTargets, creatineDose, waterTarget } from '../lib/nutrition'
 import { SPLITS, blankProgram, generateCustom, generateProgram, trainingDaysPerWeek, type CustomDay } from '../lib/programs'
@@ -89,6 +89,8 @@ export function Onboarding({ existing = null }: { existing?: Profile | null }) {
       if (scan) await save<Scan>('scans', { ...scan })
       // No automatic weigh-in: the morning weight log only ever holds what the user enters.
       await save<Program>('program', { id: 'me', split: imported ? 'custom' : (split ?? 'custom'), name: imported ? 'My imported plan' : split && split !== 'custom' ? SPLITS[split].label : 'My split', source: imported ? 'import' : mode === 'auto' ? 'auto' : 'user', days })
+      // Brand-new setup → show the intro tour once (existing users switching roles don't get it).
+      if (!existing?.onboarded && existing?.lifterSetup !== false) await kvSet('intro.pending', 'lifter')
       await save<Profile>('profile', { ...(existing ?? {}), ...p, role: 'lifter', lifterSetup: true, onboarded: true, cycleStart: today, creatineStart: p.creatine ? today : undefined })
     } finally {
       setBusy(false)
@@ -128,14 +130,27 @@ export function Onboarding({ existing = null }: { existing?: Profile | null }) {
 
       <div className="flex-1 flex flex-col pb-safe pb-6">
         {step === 'welcome' && (
-          <div className="flex-1 flex flex-col justify-between pt-16">
+          <div className="flex-1 flex flex-col justify-between pt-12">
             <div className="rise">
               <Logo />
               <h1 className="font-display text-[44px] leading-[0.95] font-bold tracking-tight mt-10">
                 Train.<br />Eat.<br />
                 <span className="text-acid">Level up.</span>
               </h1>
-              <p className="text-dim text-[16px] mt-5 max-w-[30ch]">Your workouts, macros and progress in one place. Works offline, built for the gym floor.</p>
+              <p className="text-dim text-[16px] mt-5 max-w-[32ch]">Your workouts, food and progress in one place, built for the gym floor.</p>
+              <div className="mt-6 space-y-2.5">
+                {[
+                  ['📷', 'Snap a meal → calories & macros in seconds'],
+                  ['🏋️', 'A plan that adds weight as you get stronger'],
+                  ['🏢', 'Find gyms, free trials and day passes nearby'],
+                  ['📋', 'Your trainer, right in the app'],
+                ].map(([icon, text], k) => (
+                  <div key={text} className="flex items-center gap-3 intro-pop" style={{ animationDelay: `${0.25 + k * 0.1}s` }}>
+                    <span className="w-9 h-9 rounded-xl bg-white/[0.05] border border-line flex items-center justify-center text-[17px] shrink-0">{icon}</span>
+                    <span className="text-[14px]">{text}</span>
+                  </div>
+                ))}
+              </div>
             </div>
             <div className="space-y-3 pt-10">
               {cloudEnabled && !cloud.user && (

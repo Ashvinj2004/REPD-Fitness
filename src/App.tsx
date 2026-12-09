@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { kvGet, patch, type Profile } from './lib/db'
+import { kvDel, kvGet } from './lib/db'
 import { IntroSlides } from './screens/IntroSlides'
 import { useProfile, useProgram, useWorkouts } from './lib/hooks'
 import { useCloud } from './lib/cloud'
@@ -44,6 +44,8 @@ export default function App() {
   const init = initialTab()
   const [tab, setTab] = useState<Tab>(init.tab)
   const activeDraft = useLiveQuery(() => kvGet('activeWorkout'), [], undefined)
+  // Intro tour: only right after a brand-new account is set up (or when replayed from Me), never on later launches.
+  const introPending = useLiveQuery(() => kvGet<string>('intro.pending'), [], null)
   const cardioSession = useCardioSession()
 
   useEffect(() => {
@@ -100,7 +102,7 @@ export default function App() {
 
       <ToastHost />
       {/* Role-specific intro, shown once per role after setup (Me → "Show the app tour" replays it). Synced, so not again on other phones. */}
-      {!(profile.toursSeen ?? []).includes(role) && <IntroSlides role={role} onDone={() => patch<Profile>('profile', 'me', { toursSeen: [...new Set([...(profile.toursSeen ?? []), role])] })} />}
+      {introPending === role && <IntroSlides role={role} onDone={() => kvDel('intro.pending')} />}
 
       <nav className="fixed bottom-0 left-0 right-0 z-30 glass border-t border-line pb-safe">
         <div className="max-w-lg mx-auto flex items-stretch px-2">

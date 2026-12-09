@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Activity, Experience, Goal, MacroTargets, Profile, Program, Sex } from '../lib/db'
-import { db, patch } from '../lib/db'
+import { db, kvSet, patch } from '../lib/db'
 import { fmtDate } from '../lib/dates'
 import { exportJson, importJson } from '../lib/backup'
 import { cloudEnabled, sendFeedback, signIn, signOut, syncNow, useCloud, type FeedbackKind } from '../lib/cloud'
@@ -233,7 +233,7 @@ export function ProfileScreen({ profile: p, program }: { profile: Profile; progr
             e.target.value = ''
           }}
         />
-        <Button block variant="ghost" onClick={() => up({ toursSeen: (p.toursSeen ?? []).filter((r) => r !== role) })}>
+        <Button block variant="ghost" onClick={() => kvSet('intro.pending', role)}>
           👋 Show the app tour
         </Button>
         <Button block variant="ghost" className={cx(!showLifter && 'hidden')} onClick={() => setSources(true)}>
