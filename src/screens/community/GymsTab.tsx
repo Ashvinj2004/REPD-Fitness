@@ -36,6 +36,8 @@ export function GymsTab({ profile }: { profile: Profile }) {
   const [radius, setRadius] = useState(5)
   const [busy, setBusy] = useState<'repd' | 'osm' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** set while showing a saved list from an earlier search */
+  const [savedAt, setSavedAt] = useState<number | null>(null)
 
   const gymId = profile.membership?.gymId
   const loadMembership = useCallback(async () => {
@@ -66,16 +68,22 @@ export function GymsTab({ profile }: { profile: Profile }) {
   }, [loadMembership])
   useEffect(loadOwner, [loadOwner])
   useEffect(() => {
-    cachedGyms().then((c) => {
+    ;(async () => {
+      // Location already allowed → search where they are now (the saved list may be from somewhere else).
+      const allowed = await navigator.permissions?.query({ name: 'geolocation' as PermissionName }).then((p) => p.state === 'granted').catch(() => false)
+      if (allowed) return search()
+      const c = await cachedGyms()
       if (!c) return
       setOsm(c.gyms)
+      setSavedAt(c.savedAt)
       if (signedIn) nearbyGyms(c.at, radius).then(setRepd).catch(() => {})
-    })
+    })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signedIn])
 
   async function search(r = radius) {
     setError(null)
+    setSavedAt(null)
     setBusy('repd')
     try {
       const pos = await getPosition()
@@ -181,6 +189,7 @@ export function GymsTab({ profile }: { profile: Profile }) {
           {busy === 'repd' ? 'Finding gyms…' : busy === 'osm' ? 'Loading more from the map…' : osm ? '📍 Refresh gyms near me' : '📍 Find gyms near me'}
         </Button>
         {error && <p className="text-warn text-[13px] mt-2">{error}</p>}
+        {savedAt && !busy && <p className="text-[12px] text-faint mt-2">Showing your last search ({new Date(savedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}). Tap refresh to search where you are now.</p>}
       </Card>
 
       {repd && repd.length > 0 && (

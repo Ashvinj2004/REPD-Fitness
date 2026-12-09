@@ -134,10 +134,28 @@ async function fromPhoton(at: { lat: number; lon: number }, km: number): Promise
   return ok.flatMap((r) => photonToElements(r.value.features ?? []))
 }
 
+/**
+ * Nominatim matches words in names, and most Indian gyms are called "… Fitness" rather than "… Gym",
+ * so search several words. Its usage policy allows ~1 request/second, so they run one after another.
+ */
+export const NOMINATIM_WORDS = ['fitness', 'gym', '[fitness_centre]', 'crossfit']
 async function fromNominatim(at: { lat: number; lon: number }, km: number): Promise<OsmElement[]> {
   const b = bbox(at, km)
-  const data = await json(`https://nominatim.openstreetmap.org/search?q=gym&format=jsonv2&addressdetails=1&limit=50&bounded=1&viewbox=${b.w.toFixed(4)},${b.n.toFixed(4)},${b.e.toFixed(4)},${b.s.toFixed(4)}`)
-  return nominatimToElements(data as NominatimPlace[])
+  const vb = `${b.w.toFixed(4)},${b.n.toFixed(4)},${b.e.toFixed(4)},${b.s.toFixed(4)}`
+  const out: OsmElement[] = []
+  let ok = 0
+  for (const [i, q] of NOMINATIM_WORDS.entries()) {
+    if (i) await new Promise((r) => setTimeout(r, 1050))
+    try {
+      const data = await json(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=jsonv2&addressdetails=1&limit=50&bounded=1&viewbox=${vb}`)
+      out.push(...nominatimToElements(data as NominatimPlace[]))
+      ok++
+    } catch {
+      /* try the next word */
+    }
+  }
+  if (!ok) throw new Error('nominatim down')
+  return out
 }
 
 async function fromOverpass(at: { lat: number; lon: number }, km: number): Promise<OsmElement[]> {
@@ -188,47 +206,40 @@ export async function findGyms(radiusKm = 5, known?: { lat: number; lon: number 
   const pos = known ?? (await getPosition())
   // Round to ~100 m before sending anywhere.
   const at = { lat: Math.round(pos.lat * 1000) / 1000, lon: Math.round(pos.lon * 1000) / 1000 }
-  const key = `${geohashForLocation([at.lat, at.lon], 5)}_${radiusKm}`
+  const key = `v2_${geohashForLocation([at.lat, at.lon], 5)}_${radiusKm}`
   const withDist = (gs: Gym[]) => gs.map((g) => ({ ...g, distanceKm: Math.round(distanceKm(at, g) * 10) / 10 })).filter((g) => g.distanceKm <= radiusKm + 2).sort((a, b) => a.distanceKm - b.distanceKm).slice(0, 50)
 
   if (!opts.fresh) {
     const cached = await readArea(key)
     if (cached?.length) {
       const gyms = withDist(cached)
-      await kvSet('gyms.cache', { gyms, at, savedAt: Date.now() })
+      await kvSet('gyms.cache.v2', { gyms, at, savedAt: Date.now() })
       return { gyms, at, partial: false }
     }
   }
-  // Don't wait for the slowest service: once one has answered, give the others ~2.5 s more, then show what we have.
-  const sources = [fromPhoton(at, radiusKm), fromNominatim(at, radiusKm), fromOverpass(at, radiusKm)]
+  // Nominatim is the dependable one (searches several words, ~3–5 s). Photon/Overpass are faster when they're up but
+  // are often unreachable or overloaded: after Nominatim answers, give them at most 1.5 s more instead of their full timeout.
   const got: OsmElement[][] = []
   let failed = 0
-  await new Promise<void>((done) => {
-    let grace: ReturnType<typeof setTimeout> | null = null
-    const settle = () => {
-      if (got.length + failed === sources.length) return done()
-      if (got.length && !grace) grace = setTimeout(done, 2500)
-    }
-    sources.forEach((p) =>
-      p.then(
-        (r) => {
-          got.push(r)
-          settle()
-        },
-        () => {
-          failed++
-          settle()
-        },
-      ),
+  const track = (p: Promise<OsmElement[]>) =>
+    p.then(
+      (r) => void got.push(r),
+      () => void failed++,
     )
-  })
+  const others = [fromPhoton(at, radiusKm), fromOverpass(at, radiusKm)]
+  const othersDone = Promise.all(others.map(track))
+  await track(fromNominatim(at, radiusKm))
+  // Have something already → short grace for the others; have nothing → wait for them fully.
+  if (got.length) await Promise.race([othersDone, new Promise((r) => setTimeout(r, 1500))])
+  else await othersDone
+  const sources = [...others, null]
   if (!got.length) throw new Error('The free map services aren’t answering right now. Try again in a minute. REPD gyms above still work.')
   const gyms = withDist(mergeGyms(parseGyms(got.flat(), at, 200)))
-  await kvSet('gyms.cache', { gyms, at, savedAt: Date.now() })
+  await kvSet('gyms.cache.v2', { gyms, at, savedAt: Date.now() })
   writeArea(key, gyms)
   return { gyms, at, partial: got.length < sources.length }
 }
 
-export const cachedGyms = () => kvGet<{ gyms: Gym[]; at: { lat: number; lon: number }; savedAt: number }>('gyms.cache')
+export const cachedGyms = () => kvGet<{ gyms: Gym[]; at: { lat: number; lon: number }; savedAt: number }>('gyms.cache.v2')
 
 export const directionsUrl = (g: Gym) => `https://www.google.com/maps/dir/?api=1&destination=${g.lat},${g.lon}`
