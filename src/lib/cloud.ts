@@ -28,6 +28,12 @@ let app: FirebaseApp | null = null
 let auth: Auth | null = null
 let fs: Firestore | null = null
 
+/** Firestore + signed-in user for features beyond sync (community). */
+export function cloudHandles(): { fs: Firestore; user: NonNullable<CloudState['user']> } | null {
+  initCloud()
+  return fs && st.user ? { fs, user: st.user } : null
+}
+
 /** Shared Firebase app (null when cloud isn't configured). Used by the AI features too. */
 export function firebaseApp(): FirebaseApp | null {
   initCloud()
@@ -223,6 +229,7 @@ async function doSync() {
       await kvSet(pushKey, pushStart)
     }
     set({ status: 'synced', lastSync: Date.now(), error: null })
+    afterSyncHooks.forEach((f) => f())
   } catch (e) {
     set({ status: 'error', error: friendly(e) })
   }
@@ -274,4 +281,13 @@ export async function sendFeedback(kind: FeedbackKind, message: string, includeD
     device: includeDevice ? { userAgent: navigator.userAgent.slice(0, 300), screen: `${screen.width}x${screen.height}@${devicePixelRatio}`, language: navigator.language } : null,
     createdAt: serverTimestamp(),
   })
+}
+
+const afterSyncHooks = new Set<() => void>()
+/** Run something after each successful sync (e.g. publish friend stats). */
+export function onAfterSync(f: () => void) {
+  afterSyncHooks.add(f)
+  return () => {
+    afterSyncHooks.delete(f)
+  }
 }

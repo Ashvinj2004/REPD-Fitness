@@ -44,4 +44,26 @@ describe('cardio', () => {
     expect(estimateCardioKcal({ type: 'cycle', intensity: 'easy', minutes: 60, distanceKm: 20 }, 80)).toMatchObject({ kcal: 640 }) // 20 km/h → 8.0 MET
     expect(estimateCardioKcal({ type: 'swim', intensity: 'easy', minutes: 30, distanceKm: 1.2 }, 80).method).toMatch(/2:30\/100 m|8.3|5.8/)
   })
+  it('prefers heart rate (Keytel 2005) when given', () => {
+    // man, 79.2 kg, 25 y, avg 140 bpm, 40 min → (−55.0969 + 88.326 + 15.745 + 5.0425)/4.184 = 12.91 kcal/min → 516
+    const e = estimateCardioKcal({ type: 'elliptical', intensity: 'moderate', minutes: 40, avgHr: 140 }, { weightKg: 79.2, sex: 'male', age: 25 })
+    expect(e.kcal).toBe(516)
+    expect(e.method).toMatch(/Keytel/)
+    // the old flat result for elliptical, moderate, 40 min, without HR
+    expect(estimateCardioKcal({ type: 'elliptical', intensity: 'moderate', minutes: 40 }, { weightKg: 79.2 }).kcal).toBe(264)
+    // more effort → more calories
+    expect(estimateCardioKcal({ type: 'elliptical', intensity: 'moderate', minutes: 40, avgHr: 160 }, { weightKg: 79.2, sex: 'male', age: 25 }).kcal).toBeGreaterThan(516)
+  })
+  it('uses watts for bike and rower', () => {
+    // 150 W, 80 kg, 30 min: VO2 = 1.8×918/80 + 7 = 27.66 → 332 kcal
+    expect(estimateCardioKcal({ type: 'cycle', intensity: 'easy', minutes: 30, avgWatts: 150 }, 80).kcal).toBe(332)
+    // Concept2: (4×150 + 300) × 0.5 h = 450
+    expect(estimateCardioKcal({ type: 'rower', intensity: 'easy', minutes: 30, avgWatts: 150 }, 80).kcal).toBe(450)
+  })
+  it('uses machine steps for the StairMaster', () => {
+    // 1200 steps in 20 min = 60 spm: VO2 = 1.8×0.2×60 + 3.5 = 25.1 → 25.1×80/1000×5×20 ≈ 201
+    const e = estimateCardioKcal({ type: 'stairmaster', intensity: 'easy', minutes: 20, steps: 1200 }, 80)
+    expect(e.kcal).toBe(201)
+    expect(estimateCardioKcal({ type: 'stairmaster', intensity: 'easy', minutes: 20, steps: 2000 }, 80).kcal).toBeGreaterThan(e.kcal)
+  })
 })

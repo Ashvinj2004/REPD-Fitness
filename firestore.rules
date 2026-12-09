@@ -21,5 +21,56 @@ service cloud.firestore {
         && request.resource.data.kind in ['bug', 'idea', 'other'];
       allow read, update, delete: if false;
     }
+
+    // ───── Friends-only community (nothing public) ─────
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isFriendOf(owner) {
+      // `owner` has the requester on their friends list
+      return exists(/databases/$(database)/documents/friends/$(owner)/list/$(request.auth.uid));
+    }
+    function requested(to, from) {
+      return exists(/databases/$(database)/documents/friendRequests/$(to)/incoming/$(from));
+    }
+
+    // Your card (name, photo, gym, stats): only you and your friends can read it.
+    match /publicProfiles/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isFriendOf(uid));
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 40;
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Friend code → uid. Look up one code at a time; can't list or steal codes.
+    match /friendCodes/{code} {
+      allow get: if signedIn();
+      allow list, update: if false;
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && code.size() == 6;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // Pending requests: only the sender can create (as themselves); sender or recipient can see/cancel.
+    match /friendRequests/{to}/incoming/{from} {
+      allow create: if signedIn() && request.auth.uid == from && to != from
+        && request.resource.data.fromUid == from
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 40;
+      allow read, delete: if signedIn() && (request.auth.uid == to || request.auth.uid == from);
+      allow update: if false;
+    }
+
+    // Friendships exist only by accepting a real request; either side can remove them.
+    match /friends/{owner}/list/{friend} {
+      allow read: if signedIn() && request.auth.uid == owner;
+      allow create: if signedIn() && (
+        (request.auth.uid == owner && requested(owner, friend)) ||
+        (request.auth.uid == friend && requested(friend, owner))
+      );
+      allow delete: if signedIn() && (request.auth.uid == owner || request.auth.uid == friend);
+      allow update: if false;
+    }
   }
 }

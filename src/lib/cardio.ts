@@ -41,29 +41,71 @@ export interface KcalEstimate {
 }
 
 /**
- * Best available calorie estimate (gross kcal, includes resting burn during the session):
- *  - Walk / incline walk / run with distance: ACSM metabolic equations from speed and grade
- *      walking  VO2 = 0.1·S + 1.8·S·G + 3.5    running  VO2 = 0.2·S + 0.9·S·G + 3.5   (S m/min, G grade, ml/kg/min)
- *      kcal ≈ VO2 (L/min) × 5 kcal/L × minutes
- *  - Bike with distance: speed-based METs (Compendium of Physical Activities)
- *  - Swim with distance: pace-based METs (Compendium)
- *  - Everything else, or no distance: activity MET × intensity
+ * Best available calorie estimate (gross kcal, includes resting burn during the session), most accurate first:
+ *  1. Average heart rate (any activity) — Keytel et al. 2005, J Sports Sci (age, sex, weight, HR):
+ *       men   kcal/min = (−55.0969 + 0.6309·HR + 0.1988·kg + 0.2017·age) / 4.184
+ *       women kcal/min = (−20.4022 + 0.4472·HR − 0.1263·kg + 0.074·age) / 4.184
+ *  2. Average watts — bike: ACSM leg-cycling equation VO2 = 1.8·(W·6.12)/kg + 7;  rower: Concept2 kcal/h = 4·W + 300
+ *  3. StairMaster / stairs with total steps — ACSM vertical work VO2 = 1.8·H·f + 3.5 (H ≈ 0.20 m per step, f steps/min)
+ *  4. Walk / incline / run with distance — ACSM walking (0.1·S + 1.8·S·G + 3.5) / running (0.2·S + 0.9·S·G + 3.5)
+ *     Bike with distance — speed METs; swim with distance — pace METs (Compendium of Physical Activities)
+ *  5. Otherwise — activity MET × effort level
+ *  VO2 in ml/kg/min → kcal ≈ VO2 × kg / 1000 × 5 × minutes
  */
-export function estimateCardioKcal(c: { type: CardioType; intensity: Intensity; minutes: number; distanceKm?: number | null; inclinePct?: number | null }, weightKg: number): KcalEstimate {
+export interface CardioInput {
+  type: CardioType
+  intensity: Intensity
+  minutes: number
+  distanceKm?: number | null
+  inclinePct?: number | null
+  avgHr?: number | null
+  avgWatts?: number | null
+  steps?: number | null
+}
+export interface Body {
+  weightKg: number
+  sex?: 'male' | 'female'
+  age?: number
+}
+
+export function estimateCardioKcal(c: CardioInput, bodyOrKg: Body | number): KcalEstimate {
+  const body: Body = typeof bodyOrKg === 'number' ? { weightKg: bodyOrKg } : bodyOrKg
+  const kg = body.weightKg
   const min = c.minutes
-  if (!min || min <= 0 || !weightKg) return { kcal: 0, method: '' }
+  if (!min || min <= 0 || !kg) return { kcal: 0, method: '' }
+  const fromVo2 = (vo2: number, method: string) => ({ kcal: Math.round(((vo2 * kg) / 1000) * 5 * min), method })
+  const fromMet = (met: number, method: string) => ({ kcal: Math.round(met * kg * (min / 60)), method })
+
+  // 1. Heart rate
+  const hr = c.avgHr ?? null
+  if (hr && hr >= 90 && hr <= 200 && body.sex && body.age) {
+    const perMin = body.sex === 'male' ? (-55.0969 + 0.6309 * hr + 0.1988 * kg + 0.2017 * body.age) / 4.184 : (-20.4022 + 0.4472 * hr - 0.1263 * kg + 0.074 * body.age) / 4.184
+    if (perMin > 0) return { kcal: Math.round(perMin * min), method: `heart-rate equation (Keytel 2005) · avg ${Math.round(hr)} bpm` }
+  }
+  // 2. Power
+  const w = c.avgWatts ?? null
+  if (w && w >= 20 && w <= 600) {
+    if (c.type === 'cycle') return fromVo2((1.8 * (w * 6.12)) / kg + 7, `ACSM cycling equation · ${Math.round(w)} W`)
+    if (c.type === 'rower') return { kcal: Math.round(((4 * w + 300) * min) / 60), method: `Concept2 rowing formula · ${Math.round(w)} W` }
+  }
+  // 3. Stepping
+  if ((c.type === 'stairmaster' || c.type === 'stairs') && c.steps && c.steps > 0) {
+    const f = c.steps / min
+    // Stair machines only climb (no step-down), so use ACSM's vertical-work term: 1.8 ml O2 per kg per metre climbed.
+    if (f >= 20 && f <= 160) return fromVo2(1.8 * 0.2 * f + 3.5, `ACSM vertical-work equation · ${Math.round(f)} steps/min`)
+  }
+  // 4. Distance
   const km = c.distanceKm && c.distanceKm > 0 ? c.distanceKm : null
-  const fromMet = (met: number, method: string) => ({ kcal: Math.round(met * weightKg * (min / 60)), method })
   if (km) {
     const mPerMin = (km * 1000) / min
     const kmh = (km / min) * 60
-    const grade = Math.max(0, Math.min(40, c.inclinePct ?? (c.type === 'incline' ? 0 : 0))) / 100
+    const grade = Math.max(0, Math.min(40, c.inclinePct ?? 0)) / 100
     if (c.type === 'walk' || c.type === 'incline' || c.type === 'run') {
       // Plausibility: walking 2–9 km/h, running 5–25 km/h; outside that the distance is probably mistyped.
       const ok = c.type === 'run' ? kmh >= 5 && kmh <= 25 : kmh >= 2 && kmh <= 9
       if (ok) {
         const vo2 = c.type === 'run' ? 0.2 * mPerMin + 0.9 * mPerMin * grade + 3.5 : 0.1 * mPerMin + 1.8 * mPerMin * grade + 3.5
-        return { kcal: Math.round(((vo2 * weightKg) / 1000) * 5 * min), method: `ACSM ${c.type === 'run' ? 'running' : 'walking'} equation · ${kmh.toFixed(1)} km/h${grade ? ` · ${Math.round(grade * 100)}% incline` : ''}` }
+        return fromVo2(vo2, `ACSM ${c.type === 'run' ? 'running' : 'walking'} equation · ${kmh.toFixed(1)} km/h${grade ? ` · ${Math.round(grade * 100)}% incline` : ''}`)
       }
     }
     if (c.type === 'cycle' && kmh >= 5 && kmh <= 50) {
@@ -79,12 +121,23 @@ export function estimateCardioKcal(c: { type: CardioType; intensity: Intensity; 
       }
     }
   }
+  // 5. Effort level
   const met = CARDIO_TYPES[c.type].met[c.intensity]
-  return fromMet(met, `${CARDIO_TYPES[c.type].label.toLowerCase()}, ${c.intensity} effort (${met} MET)`)
+  return fromMet(met, `${CARDIO_TYPES[c.type].label.toLowerCase()}, ${c.intensity} effort (${met} MET) — rough`)
+}
+
+/** Which extra inputs make this activity's estimate accurate (shown as fields in the log form). */
+export function accuracyInputs(type: CardioType): { distance: boolean; incline: boolean; watts: boolean; steps: boolean } {
+  return {
+    distance: type === 'walk' || type === 'incline' || type === 'run' || type === 'cycle' || type === 'swim',
+    incline: type === 'walk' || type === 'incline' || type === 'run',
+    watts: type === 'cycle' || type === 'rower',
+    steps: type === 'stairmaster' || type === 'stairs',
+  }
 }
 
 /** Prefer the machine / watch / health-app number; otherwise the best estimate above. */
-export const entryKcal = (c: Cardio, weightKg: number) => c.kcal ?? estimateCardioKcal(c, weightKg).kcal
+export const entryKcal = (c: Cardio, body: Body | number) => c.kcal ?? estimateCardioKcal(c, body).kcal
 
 export const cardioGoal = (p: Profile) => ({ minutes: p.cardioGoalMin ?? 25, steps: p.stepsGoal ?? 8000 })
 
@@ -100,7 +153,7 @@ export interface DayCardio {
 export function dayCardio(entries: Cardio[], steps: number | null | undefined, p: Profile): DayCardio {
   const g = cardioGoal(p)
   const minutes = entries.reduce((a, c) => a + c.minutes, 0)
-  const kcal = entries.reduce((a, c) => a + entryKcal(c, p.weightKg), 0)
+  const kcal = entries.reduce((a, c) => a + entryKcal(c, { weightKg: p.weightKg, sex: p.sex, age: p.age }), 0)
   // daily steps entry is a whole-day total; session steps only count if no daily total was entered
   const s = steps ?? entries.reduce((a, c) => a + (c.steps ?? 0), 0)
   const progress = Math.min(1, Math.max(g.minutes ? minutes / g.minutes : 0, g.steps ? s / g.steps : 0))

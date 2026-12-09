@@ -4,6 +4,9 @@ import { kvGet } from './lib/db'
 import { useProfile, useProgram, useWorkouts } from './lib/hooks'
 import { useCloud } from './lib/cloud'
 import { useCardioSession } from './lib/cardio'
+import { onAfterSync } from './lib/cloud'
+import { publishMyStats } from './lib/social'
+import { Community } from './screens/community/Community'
 import { Onboarding } from './screens/Onboarding'
 import { WorkoutHome } from './screens/workout/WorkoutHome'
 import { Diet } from './screens/diet/Diet'
@@ -11,13 +14,13 @@ import { Progress } from './screens/progress/Progress'
 import { ProfileScreen } from './screens/ProfileScreen'
 import { ToastHost, cx } from './ui/kit'
 
-type Tab = 'workout' | 'diet' | 'progress' | 'me'
+type Tab = 'workout' | 'diet' | 'progress' | 'community' | 'me'
 
 function initialTab(): { tab: Tab; weight: boolean } {
   const q = new URLSearchParams(location.search)
   if (q.get('action') === 'weight') return { tab: 'progress', weight: true }
   const t = q.get('tab') as Tab | null
-  return { tab: t && ['workout', 'diet', 'progress', 'me'].includes(t) ? t : 'workout', weight: false }
+  return { tab: t && ['workout', 'diet', 'progress', 'community', 'me'].includes(t) ? t : 'workout', weight: false }
 }
 
 export default function App() {
@@ -34,6 +37,9 @@ export default function App() {
     window.scrollTo(0, 0)
   }, [tab])
 
+  // Keep the friends' view of your stats fresh after each cloud sync (no-op until you set up Friends).
+  useEffect(() => onAfterSync(() => void publishMyStats().catch(() => {})), [])
+
   if (profile === undefined || program === undefined || !cloud.ready) return <Splash />
   if (!profile || !profile.onboarded || !program) return (
     <>
@@ -47,6 +53,7 @@ export default function App() {
       {tab === 'workout' && <WorkoutHome profile={profile} program={program} workouts={workouts} />}
       {tab === 'diet' && <Diet profile={profile} program={program} workouts={workouts} />}
       {tab === 'progress' && <Progress profile={profile} program={program} workouts={workouts} />}
+      {tab === 'community' && <Community profile={profile} />}
       {tab === 'me' && <ProfileScreen profile={profile} program={program} />}
 
       <ToastHost />
@@ -56,6 +63,7 @@ export default function App() {
           <NavBtn active={tab === 'workout'} onClick={() => setTab('workout')} label="Workout" dot={(!!activeDraft || !!cardioSession?.runningSince) && tab !== 'workout'} icon={<IconDumbbell />} />
           <NavBtn active={tab === 'diet'} onClick={() => setTab('diet')} label="Diet" icon={<IconBowl />} />
           <NavBtn active={tab === 'progress'} onClick={() => setTab('progress')} label="Progress" icon={<IconChart />} />
+          <NavBtn active={tab === 'community'} onClick={() => setTab('community')} label="Community" icon={<IconPeople />} />
           <button onClick={() => setTab('me')} className="w-16 flex flex-col items-center justify-center gap-1 h-[68px]" aria-label="Profile">
             {cloud.user?.photo ? (
               <img src={cloud.user.photo} alt="" referrerPolicy="no-referrer" className={cx('w-7 h-7 rounded-full border-2', tab === 'me' ? 'border-acid' : 'border-transparent opacity-70')} />
@@ -106,5 +114,13 @@ const IconChart = () => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M3 17l5-5 4 3 8-8" />
     <path d="M15 7h5v5" />
+  </svg>
+)
+const IconPeople = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="9" cy="8" r="3.5" />
+    <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" />
+    <circle cx="17" cy="9" r="2.5" />
+    <path d="M16 14.2c3 0 5.5 2 5.5 5" />
   </svg>
 )

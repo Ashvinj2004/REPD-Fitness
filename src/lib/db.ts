@@ -58,6 +58,8 @@ export interface Profile extends Synced {
   acceptedDisclaimer: boolean
   /** daily cardio target: minutes OR steps (either one counts) */
   cardioGoalMin?: number
+  /** gym picked in Community → Gyms near me (shown to friends) */
+  homeGym?: { name: string; lat: number; lon: number; id: string } | null
   stepsGoal?: number
 }
 
@@ -194,6 +196,10 @@ export interface Cardio extends Synced {
   distanceKm?: number | null
   /** treadmill incline, % */
   inclinePct?: number | null
+  /** average heart rate (bpm) from a watch / chest strap / machine */
+  avgHr?: number | null
+  /** average power (W) from a bike or rower display */
+  avgWatts?: number | null
   /** calories shown by the machine / watch / health app — used instead of the estimate */
   kcal?: number | null
   /** steps during this session (from phone / watch / machine) */

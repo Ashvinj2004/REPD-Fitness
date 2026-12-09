@@ -16,3 +16,7 @@ tsconfig.tsbuildinfo
 releases
 android/app/google-services.json
 ios/App/App/GoogleService-Info.plist
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+*-debug.log

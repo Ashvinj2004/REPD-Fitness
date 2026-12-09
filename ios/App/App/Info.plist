@@ -26,6 +26,8 @@
 	<string>REPD uses the camera to scan food barcodes, read body-scan reports and take optional progress photos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>REPD lets you pick body-scan reports and progress photos from your library.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>REPD uses your location only to find gyms near you. It isn’t stored.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>REPD reads your steps, active calories and distance to fill in your daily cardio and steps goal.</string>
 	<key>NSHealthUpdateUsageDescription</key>
