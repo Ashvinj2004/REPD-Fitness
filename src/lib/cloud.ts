@@ -66,7 +66,7 @@ export function useCloud(): CloudState {
 }
 
 /** Dev-only: talk to the local Firebase emulators instead of the real project. */
-const EMULATORS = import.meta.env.DEV && import.meta.env.VITE_USE_EMULATORS === '1'
+export const EMULATORS = import.meta.env.DEV && import.meta.env.VITE_USE_EMULATORS === '1'
 
 export function initCloud() {
   if (!cloudEnabled || app) return

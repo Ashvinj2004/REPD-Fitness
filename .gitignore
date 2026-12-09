@@ -20,3 +20,9 @@ firebase-debug.log
 firestore-debug.log
 ui-debug.log
 *-debug.log
+
+# Cloud Functions
+functions/lib/
+functions/node_modules/
+functions/.secret.local
+functions/.env.local

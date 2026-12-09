@@ -4,6 +4,8 @@ import { fmtDate, ymd } from '../../lib/dates'
 import { gymSales, type GymListing, type Sale } from '../../lib/gymhub'
 import { Badge, Button, Card, SectionTitle, Sheet, cx, inputCls, toast } from '../../ui/kit'
 import { PaySheet } from '../community/Pay'
+import { payOnline } from '../../lib/razorpay'
+import { EMULATORS } from '../../lib/cloud'
 
 const tsMs = (t: unknown) => (t && typeof t === 'object' && 'toMillis' in t ? (t as { toMillis(): number }).toMillis() : Date.now())
 
@@ -109,9 +111,16 @@ export function OwnerBilling({ gym }: { gym: GymListing }) {
                     <span className={cx('text-[12px] font-bold', s === 'paid' || s === 'free' ? 'text-acid' : s === 'due' ? 'text-warn' : 'text-dim')}>{{ paid: '✓ PAID', free: 'NOTHING DUE', checking: 'CHECKING PAYMENT', due: 'DUE', open: 'THIS MONTH' }[s]}</span>
                   </div>
                   <div className="text-[13px] text-dim mt-1 num">
-                    {st.salesCount} sale{st.salesCount === 1 ? '' : 's'} · ₹{st.gross.toLocaleString()} → {cfg.commissionPct}% = ₹{st.commission}
+                    {st.salesCount} sale{st.salesCount === 1 ? '' : 's'} · ₹{st.gross.toLocaleString()}
+                    {st.commission > 0 && ` → ${cfg.commissionPct}% of UPI/cash sales = ₹${st.commission}`}
                     <br />
                     Subscription {st.inTrial ? '₹0 (coupon)' : `₹${st.subscription}`} · <b className="text-white">Total ₹{st.total}</b>
+                    {st.settledOnline > 0 && (
+                      <>
+                        <br />
+                        <span className="text-acid">₹{st.settledOnline} from online payments already collected automatically</span>
+                      </>
+                    )}
                   </div>
                   {(s === 'due' || s === 'open') && st.total > 0 && (
                     <Button size="sm" className="mt-2" onClick={() => setPaying({ month: m, amount: st.total })}>
@@ -121,7 +130,7 @@ export function OwnerBilling({ gym }: { gym: GymListing }) {
                 </Card>
               )
             })}
-            <p className="text-[12px] text-faint">Bills are for each calendar month, payable once the month ends. Sales count when you tap “Payment received” in REPD.</p>
+            <p className="text-[12px] text-faint">Bills are for each calendar month, payable once the month ends. Online payments count automatically; UPI/cash sales count when you tap “Payment received”.</p>
           </div>
         </Sheet>
       )}
@@ -137,6 +146,14 @@ export function OwnerBilling({ gym }: { gym: GymListing }) {
               await claimBillingPayment(gym.id, paying.month, paying.amount, ref)
               load()
             }}
+            online={
+              cfg.razorpayEnabled || EMULATORS
+                ? async () => {
+                    await payOnline({ gymId: gym.id, purpose: 'billing', month: paying.month })
+                    load()
+                  }
+                : undefined
+            }
           />
         ) : (
           <Sheet open onClose={() => setPaying(null)} title="Pay REPD">

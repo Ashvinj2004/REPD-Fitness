@@ -19,8 +19,10 @@ export interface BillingConfig {
   commissionPct: number
   upiId: string
   payeeName: string
+  /** Razorpay is live (keys set + Blaze plan + functions deployed) */
+  razorpayEnabled?: boolean
 }
-export const DEFAULT_BILLING: BillingConfig = { subscription: 199, commissionPct: 2, upiId: '', payeeName: 'REPD' }
+export const DEFAULT_BILLING: BillingConfig = { subscription: 199, commissionPct: 2, upiId: '', payeeName: 'REPD', razorpayEnabled: false }
 
 export interface Coupon {
   code: string
@@ -33,6 +35,8 @@ export interface GymBilling {
   coupon?: string
   couponAt?: number
   trialUntil?: number
+  /** Razorpay Route linked account (acc_…) the gym's share is transferred to (admin sets it) */
+  razorpayAccountId?: string
 }
 
 export type PaymentStatus = 'claimed' | 'confirmed' | 'rejected'
@@ -53,21 +57,26 @@ export interface Statement {
   subscription: number
   /** subscription waived by a coupon trial */
   inTrial: boolean
+  /** REPD's cut already taken automatically from online (Razorpay) sales */
+  settledOnline: number
   total: number
 }
 
 const MONTH_MS = 31 * 86400_000
 
 /** Pure + testable. Subscription is waived for any month that ends on or before the trial end. */
-export function statementFor(month: string, sales: Pick<Sale, 'month' | 'amount'>[], cfg: Pick<BillingConfig, 'subscription' | 'commissionPct'>, trialUntil: number | null | undefined): Statement {
+export function statementFor(month: string, sales: (Pick<Sale, 'month' | 'amount'> & { method?: string })[], cfg: Pick<BillingConfig, 'subscription' | 'commissionPct'>, trialUntil: number | null | undefined): Statement {
   const ms = sales.filter((s) => s.month === month)
   const gross = ms.reduce((a, s) => a + s.amount, 0)
-  const commission = Math.round((gross * cfg.commissionPct) / 100)
+  // Online (Razorpay) sales: REPD's cut was split off at payment time, so it isn't billed again.
+  const online = ms.filter((s) => s.method === 'razorpay').reduce((a, s) => a + s.amount, 0)
+  const commission = Math.round(((gross - online) * cfg.commissionPct) / 100)
+  const settledOnline = Math.round((online * cfg.commissionPct) / 100)
   const [y, m] = month.split('-').map(Number)
   const monthEnd = new Date(y, m, 0, 23, 59, 59).getTime()
   const inTrial = !!trialUntil && monthEnd <= trialUntil
   const subscription = inTrial ? 0 : cfg.subscription
-  return { month, salesCount: ms.length, gross, commission, subscription, inTrial, total: commission + subscription }
+  return { month, salesCount: ms.length, gross, commission, settledOnline, subscription, inTrial, total: commission + subscription }
 }
 
 /** Months from the gym's first month on REPD up to this month, newest first. */
@@ -161,6 +170,14 @@ export async function pendingBillingClaims(gymIds: string[]): Promise<(BillingPa
   const all = await Promise.all(gymIds.map(async (g) => (await getDocs(query(collection(fs, 'billing', g, 'payments'), where('status', '==', 'claimed')))).docs.map((d) => ({ ...(d.data() as BillingPayment), id: d.id, gymId: g }))))
   return all.flat().sort((a, b) => a.createdAt - b.createdAt)
 }
+/** Admin: connect a gym's Razorpay Route linked account and switch online payments on/off for it. */
+export async function setGymOnlinePay(gymId: string, accountId: string): Promise<void> {
+  const { fs } = need()
+  const acc = accountId.trim()
+  await setDoc(doc(fs, 'billing', gymId), { razorpayAccountId: acc || null }, { merge: true })
+  await updateDoc(doc(fs, 'gyms', gymId), { onlinePay: !!acc })
+}
+
 export async function setBillingPaymentStatus(gymId: string, id: string, status: PaymentStatus): Promise<void> {
   const { fs } = need()
   await updateDoc(doc(fs, 'billing', gymId, 'payments', id), { status })

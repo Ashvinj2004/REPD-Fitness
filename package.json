@@ -10,7 +10,7 @@
     "test": "vitest run",
     "test:rules": "firebase emulators:exec --only firestore --project repd-rules-test \"vitest run --config rules-tests/vitest.config.ts\"",
     "dev:emu": "vite --mode emulator --port 5174 --strictPort",
-    "emulators": "firebase emulators:start --only auth,firestore --project repd-11179"
+    "emulators": "firebase emulators:start --only auth,firestore,functions --project repd-11179"
   },
   "dependencies": {
     "@capacitor/android": "^9.1.1",

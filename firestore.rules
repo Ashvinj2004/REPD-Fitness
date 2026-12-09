@@ -119,6 +119,11 @@ service cloud.firestore {
         && key == request.resource.data.gymId + '_' + request.resource.data.uid;
       allow list, update, delete: if false;
     }
+    // Razorpay orders: written only by the server (Cloud Functions); you can read your own.
+    match /payments/{orderId} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
     match /config/{docId} {
       allow read: if signedIn();
       allow write: if isAdmin();
@@ -197,8 +202,9 @@ service cloud.firestore {
           && (request.resource.data.status == resource.data.status
             || (resource.data.status == 'rejected' && request.resource.data.status == 'pending')) // resubmit after fixing
           && request.resource.data.get('reviewNote', '') == resource.data.get('reviewNote', '')
+          && request.resource.data.get('onlinePay', false) == resource.data.get('onlinePay', false) // admins connect payouts
           && validGym())
-        || (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewNote', 'reviewedAt'])
+        || (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewNote', 'reviewedAt', 'onlinePay'])
           && request.resource.data.status in ['pending', 'verified', 'rejected']);
       allow delete: if (signedIn() && resource.data.ownerUid == request.auth.uid) || isAdmin();
 

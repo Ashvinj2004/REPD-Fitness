@@ -363,3 +363,19 @@ describe('personal training gates trainer access', () => {
     await assertFails(setDoc(doc(coach, 'gyms/g1/members/m3/coaching/current'), { ...c, updatedAt: Date.now() }))
   })
 })
+
+describe('Razorpay records are server-only', () => {
+  it('no one can write payment orders from the app; owners cannot self-enable online pay', async () => {
+    const mem = env.authenticatedContext('m3').firestore()
+    const owner = env.authenticatedContext('owner').firestore()
+    const boss = env.authenticatedContext('boss').firestore()
+    await assertFails(setDoc(doc(mem, 'payments/order_x'), { kind: 'membership', uid: 'm3', gymId: 'g1', amount: 1, status: 'paid' }))
+    await env.withSecurityRulesDisabled(async (c) => setDoc(doc(c.firestore(), 'payments/order_y'), { kind: 'membership', uid: 'm3', gymId: 'g1', amount: 100, status: 'paid' }))
+    await assertSucceeds(getDoc(doc(mem, 'payments/order_y'))) // own order
+    await assertFails(getDoc(doc(owner, 'payments/order_y'))) // not theirs
+    await assertFails(updateDoc(doc(mem, 'payments/order_y'), { status: 'created' }))
+    await assertFails(updateDoc(doc(owner, 'gyms/g1'), { onlinePay: true }))
+    await assertSucceeds(updateDoc(doc(boss, 'gyms/g1'), { onlinePay: true }))
+    await assertFails(setDoc(doc(owner, 'billing/g1'), { razorpayAccountId: 'acc_hijack' }, { merge: true })) // only admins connect payouts
+  })
+})

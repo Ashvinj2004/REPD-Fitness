@@ -102,6 +102,8 @@ export interface GymListing {
   payeeName?: string
   /** free trial length in days (0/undefined = no trial). One per account per gym. */
   trialDays?: number
+  /** online payments via Razorpay are set up for this gym (admin switches it on after Route onboarding) */
+  onlinePay?: boolean
   currency: string
   cover: string | null
   photoCount: number
@@ -410,7 +412,7 @@ export async function startTrial(gymId: string, m: GymMember, days: number): Pro
   await b.commit()
 }
 
-export type PayMethod = 'upi' | 'cash'
+export type PayMethod = 'upi' | 'cash' | 'razorpay'
 export interface Sale {
   id?: string
   memberUid: string

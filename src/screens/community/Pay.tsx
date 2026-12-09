@@ -39,7 +39,9 @@ export function PlanPicker({ gym, trialAvailable, value, onChange, mode = 'membe
 export const requestLabel = (r: MemberRequest | null | undefined, currency = '₹') => (!r ? 'Membership' : r.kind === 'trial' ? `Free trial (${r.days ?? 1} days)` : r.plan ? `${r.plan.name} · ${money(currency, r.plan.price)}` : 'Membership')
 
 /** Pay the gym by UPI: opens the UPI app with the amount filled in, or scan the QR. The owner confirms receipt. */
-export function PaySheet({ gym, plan, memberName, onClose, onClaim }: { gym: GymListing; plan: GymPlan; memberName: string; onClose: () => void; onClaim: (ref: string) => Promise<void> }) {
+export function PaySheet({ gym, plan, memberName, onClose, onClaim, online }: { gym: GymListing; plan: GymPlan; memberName: string; onClose: () => void; onClaim: (ref: string) => Promise<void>; online?: () => Promise<void> }) {
+  const [direct, setDirect] = useState(!online)
+  const [paying, setPaying] = useState(false)
   const [qr, setQr] = useState<string | null>(null)
   const [ref, setRef] = useState('')
   const [busy, setBusy] = useState(false)
@@ -55,9 +57,38 @@ export function PaySheet({ gym, plan, memberName, onClose, onClaim }: { gym: Gym
         <Card className="text-center">
           <div className="text-[13px] text-dim">{plan.name} at {gym.name}</div>
           <div className="font-display text-[38px] font-bold num">{money(gym.currency, plan.price)}</div>
-          <div className="text-[12px] text-faint">Goes straight to the gym. REPD never holds your money.</div>
+          <div className="text-[12px] text-faint">{online ? 'Secure payment by Razorpay. UPI, cards and netbanking.' : 'Goes straight to the gym. REPD never holds your money.'}</div>
         </Card>
-        {link ? (
+        {online && (
+          <>
+            <Button
+              variant="primary"
+              size="lg"
+              block
+              disabled={paying}
+              onClick={async () => {
+                setPaying(true)
+                try {
+                  await online()
+                  toast('Payment successful ✓ You’re all set')
+                  onClose()
+                } catch (e) {
+                  if (!(e as { cancelled?: boolean }).cancelled) toast((e as Error).message)
+                } finally {
+                  setPaying(false)
+                }
+              }}
+            >
+              {paying ? 'Opening payment…' : `Pay ${money(gym.currency, plan.price)} · confirmed instantly`}
+            </Button>
+            {!direct && (
+              <button className="w-full text-[13px] text-dim" onClick={() => setDirect(true)}>
+                Or pay {gym.name} directly by UPI (they confirm it)
+              </button>
+            )}
+          </>
+        )}
+        {!direct ? null : link ? (
           <>
             <a href={link} className="block">
               <Button variant="primary" size="lg" block>
@@ -83,6 +114,8 @@ export function PaySheet({ gym, plan, memberName, onClose, onClaim }: { gym: Gym
         ) : (
           <Card className="text-[14px] text-dim">This gym hasn’t added a UPI ID yet. Pay at the desk (cash or their QR), then tap the button below.</Card>
         )}
+        {direct && (
+          <>
         <Field label="UPI reference (optional)" hint="The 12-digit UTR from your UPI app helps the gym find your payment.">
           <input className={inputCls} value={ref} maxLength={40} inputMode="numeric" onChange={(e) => setRef(e.target.value)} placeholder="e.g. 412345678901" />
         </Field>
@@ -105,6 +138,8 @@ export function PaySheet({ gym, plan, memberName, onClose, onClaim }: { gym: Gym
         >
           I’ve paid
         </Button>
+          </>
+        )}
       </div>
     </Sheet>
   )

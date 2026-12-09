@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { fmtDate } from '../../lib/dates'
 import { getContact, gymsByStatus, mapsUrl, reviewGym, type GymContact, type GymListing, type GymStatus } from '../../lib/gymhub'
 import { Badge, Button, Card, Empty, Field, NumInput, SectionTitle, Segmented, Sheet, Toggle, cx, inputCls, toast } from '../../ui/kit'
-import { getBillingConfig, getGymBilling, listCoupons, pendingBillingClaims, saveBillingConfig, saveCoupon, setBillingPaymentStatus, statementFor, billingPayments, fmtMonth, monthOver, billingMonths, type BillingConfig, type BillingPayment, type Coupon } from '../../lib/billing'
+import { setGymOnlinePay, getBillingConfig, getGymBilling, listCoupons, pendingBillingClaims, saveBillingConfig, saveCoupon, setBillingPaymentStatus, statementFor, billingPayments, fmtMonth, monthOver, billingMonths, type BillingConfig, type BillingPayment, type Coupon } from '../../lib/billing'
 import { gymSales, validVpa } from '../../lib/gymhub'
 
 /** Admin: call the owner, then verify or reject the gym page. Only accounts listed in admins/{uid} can open this. */
@@ -180,6 +180,12 @@ function AdminBilling() {
         <Field label="Name shown when gyms pay">
           <input className={inputCls} value={cfg.payeeName} maxLength={60} onChange={(e) => setCfg({ ...cfg, payeeName: e.target.value })} />
         </Field>
+        <Toggle
+          on={!!cfg.razorpayEnabled}
+          onChange={(on) => setCfg({ ...cfg, razorpayEnabled: on })}
+          label="Online payments (Razorpay)"
+          hint="Turn on only after the Razorpay keys are set and the payment functions are deployed (see RAZORPAY_SETUP.md). Gyms also need a linked account below."
+        />
         <Button
           variant="primary"
           block
@@ -221,7 +227,7 @@ function AdminBilling() {
       <SectionTitle right={<span className="text-[12px] text-dim num">₹{total.toLocaleString()} this month</span>}>Gyms</SectionTitle>
       {rows === null && <div className="text-center text-dim py-4">Loading…</div>}
       {rows?.map((r) => (
-        <Card key={r.g.id} className="!p-3">
+        <Card key={r.g.id} className="!p-3 space-y-2">
           <div className="flex items-center justify-between">
             <div className="font-semibold truncate">{r.g.name}</div>
             {r.owed > 0 ? <span className="text-warn text-[13px] font-bold num">₹{r.owed} due</span> : <span className="text-acid text-[12px] font-bold">UP TO DATE</span>}
@@ -231,6 +237,7 @@ function AdminBilling() {
             {r.trialUntil && r.trialUntil > Date.now() ? ` · coupon until ${fmtDate(r.trialUntil)}` : ''}
             {r.dueMonths > 1 ? ` · ${r.dueMonths} months unpaid` : ''}
           </div>
+          <LinkedAccount gym={r.g} onSaved={load} />
         </Card>
       ))}
 
@@ -267,6 +274,35 @@ function AdminBilling() {
         </div>
         <p className="text-[12px] text-faint">Each gym can use one code once. Codes waive the monthly subscription only; your cut of app sales still applies.</p>
       </Card>
+    </div>
+  )
+}
+
+/** Razorpay Route linked account for a gym (created in the Razorpay dashboard after the gym's KYC). */
+function LinkedAccount({ gym, onSaved }: { gym: GymListing; onSaved: () => void }) {
+  const [acc, setAcc] = useState<string | null>(null)
+  useEffect(() => {
+    getGymBilling(gym.id).then((b) => setAcc(b.razorpayAccountId ?? '')).catch(() => setAcc(''))
+  }, [gym.id])
+  if (acc === null) return null
+  return (
+    <div className="flex gap-2 items-center">
+      <input className={cx(inputCls, '!h-9 text-[13px] flex-1 num')} value={acc} onChange={(e) => setAcc(e.target.value.trim())} placeholder="Razorpay linked account (acc_…)" />
+      <Button
+        size="sm"
+        disabled={!!acc && !/^acc_[A-Za-z0-9]{6,}$/.test(acc)}
+        onClick={() =>
+          setGymOnlinePay(gym.id, acc)
+            .then(() => {
+              toast(acc ? `Online payments on for ${gym.name}` : 'Online payments off')
+              onSaved()
+            })
+            .catch((e) => toast((e as Error).message))
+        }
+      >
+        {gym.onlinePay ? 'Update' : 'Connect'}
+      </Button>
+      {gym.onlinePay && <span className="text-[11px] text-acid font-bold">ONLINE ✓</span>}
     </div>
   )
 }

@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { fmtDate } from '../../lib/dates'
 import { GRACE_DAYS, ptActive, sellsPT, claimPaid, gymBoard, leaveGym, requestRenewal, type GymListing, type GymMember, type MemberRequest, type MembershipState } from '../../lib/gymhub'
 import { PaySheet, PlanPicker, requestLabel } from './Pay'
+import { getBillingConfig } from '../../lib/billing'
+import { payOnline } from '../../lib/razorpay'
+import { EMULATORS } from '../../lib/cloud'
 import { money } from './GymView'
 import { NOTE_AREAS, SHARE_AREAS, applyCoaching, coachingPending, deleteNote, dismissCoaching, getCoaching, markNotesRead, memberNotes, myShare, replyToTrainer, saveShare, stopSharing, type Coaching, type Share, type ShareArea, type TrainerNote } from '../../lib/coach'
 import { patch, type Profile } from '../../lib/db'
@@ -23,7 +26,13 @@ interface Props {
 /** Pay step for an approved paid request (join or renewal): pay by UPI, then "I've paid"; the owner confirms. */
 function PaymentStep({ gym, member, onChanged }: { gym: GymListing; member: GymMember; onChanged: () => void }) {
   const [paying, setPaying] = useState(false)
-  const plan = member.request?.plan
+  const [onlineOn, setOnlineOn] = useState(false)
+  useEffect(() => {
+    if (gym.onlinePay) getBillingConfig().then((c) => setOnlineOn(!!c.razorpayEnabled))
+  }, [gym.onlinePay])
+  // Show the gym's own price for the requested plan (the server charges that, whatever the request says).
+  const asked = member.request?.plan
+  const plan = asked ? (gym.plans.find((p) => p.name === asked.name && p.months === asked.months) ?? asked) : null
   if (!member.approved || !plan) return null
   return (
     <div className="mt-3 rounded-2xl border border-acid/40 bg-acid/[0.06] p-3 space-y-2">
@@ -46,10 +55,26 @@ function PaymentStep({ gym, member, onChanged }: { gym: GymListing; member: GymM
           </Button>
         </>
       )}
-      {paying && <PaySheet gym={gym} plan={plan} memberName={member.name} onClose={() => setPaying(false)} onClaim={async (ref) => {
-        await claimPaid(gym.id, ref)
-        onChanged()
-      }} />}
+      {paying && (
+        <PaySheet
+          gym={gym}
+          plan={plan}
+          memberName={member.name}
+          onClose={() => setPaying(false)}
+          onClaim={async (ref) => {
+            await claimPaid(gym.id, ref)
+            onChanged()
+          }}
+          online={
+            onlineOn || EMULATORS
+              ? async () => {
+                  await payOnline({ gymId: gym.id, purpose: 'membership' })
+                  onChanged()
+                }
+              : undefined
+          }
+        />
+      )}
     </div>
   )
 }
