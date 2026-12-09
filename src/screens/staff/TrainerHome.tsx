@@ -4,7 +4,7 @@ import { findTrainerGym } from '../../lib/roles'
 import { useCloud } from '../../lib/cloud'
 import { fmtDate } from '../../lib/dates'
 import { getPosition } from '../../lib/gyms'
-import { SHARE_AREAS, clientShare, getMyTrainerRecord, leaveAsTrainer, myClients, requestTrainer, type Share, type Trainer } from '../../lib/coach'
+import { SHARE_AREAS, memberNotes, clientShare, getMyTrainerRecord, leaveAsTrainer, myClients, requestTrainer, type Share, type Trainer } from '../../lib/coach'
 import { nearbyGyms, type GymListing, type GymMember } from '../../lib/gymhub'
 import { Badge, Button, Card, Empty, Field, Screen, SectionTitle, inputCls, toast } from '../../ui/kit'
 import { Avatar } from '../community/OwnerDashboard'
@@ -15,7 +15,7 @@ export function TrainerHome({ profile }: { profile: Profile }) {
   const cloud = useCloud()
   const at = profile.trainerAt
   const [rec, setRec] = useState<Trainer | null | undefined>(undefined)
-  const [clients, setClients] = useState<{ m: GymMember; share: Share | null }[] | null>(null)
+  const [clients, setClients] = useState<{ m: GymMember; share: Share | null; unread: number }[] | null>(null)
   const [open, setOpen] = useState<{ m: GymMember; share: Share | null } | null>(null)
 
   const load = useCallback(async () => {
@@ -32,7 +32,15 @@ export function TrainerHome({ profile }: { profile: Profile }) {
       setRec(r)
       if (r?.status === 'active') {
         const ms = await myClients(at.gymId)
-        setClients(await Promise.all(ms.map(async (m) => ({ m, share: await clientShare(m.uid) }))))
+        setClients(
+          await Promise.all(
+            ms.map(async (m) => ({
+              m,
+              share: await clientShare(m.uid),
+              unread: (await memberNotes(at.gymId, m.uid).catch(() => [])).filter((n) => n.fromUid === m.uid && !n.read).length,
+            })),
+          ),
+        )
       }
     } catch {
       setRec(null)
@@ -96,7 +104,7 @@ export function TrainerHome({ profile }: { profile: Profile }) {
               </Empty>
             </Card>
           )}
-          {clients?.map(({ m, share }) => (
+          {clients?.map(({ m, share, unread }) => (
             <Card key={m.uid} onClick={() => setOpen({ m, share })} className="cursor-pointer">
               <div className="flex items-center gap-3">
                 <Avatar name={m.name} photo={m.photo} />
@@ -107,6 +115,7 @@ export function TrainerHome({ profile }: { profile: Profile }) {
                     {m.endDate && ` · until ${fmtDate(m.endDate)}`}
                   </div>
                 </div>
+                {unread > 0 && <Badge tone="cyan">{unread} new message{unread === 1 ? '' : 's'}</Badge>}
                 {!share && <Badge tone="dim">Waiting</Badge>}
                 <span className="text-dim">›</span>
               </div>

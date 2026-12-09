@@ -71,6 +71,10 @@ export interface Profile extends Synced {
   /** gym you train clients at (status lives in gyms/{id}/trainers/{uid}) */
   trainerAt?: { gymId: string; gymName: string } | null
   stepsGoal?: number
+  /** let my gym trainer update my plan and calorie targets directly (otherwise I review each update) */
+  coachAuto?: boolean
+  /** roles whose intro tour was shown */
+  toursSeen?: string[]
 }
 
 export interface ExerciseDef {

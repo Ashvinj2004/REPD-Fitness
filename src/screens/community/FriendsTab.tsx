@@ -117,7 +117,7 @@ export function FriendsTab({ profile }: { profile: Profile }) {
               try {
                 await sendRequest(code, me.name)
                 setCode('')
-                toast('Request sent ✓ They’ll see it in Community → Friends')
+                toast('Request sent ✓ They’ll see it in Gym → Friends')
               } catch (e) {
                 toast((e as Error).message)
               } finally {

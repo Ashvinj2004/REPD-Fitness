@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { compressImage } from '../../lib/media'
 import { getPosition, type Gym } from '../../lib/gyms'
-import { DEFAULT_SCHEDULE, FACILITIES, MAX_PHOTOS, WEEKDAY_SHORT, getContact, gymPhotos, mapsUrl, saveGym, type GymListing, type GymPlan, type WeekSchedule } from '../../lib/gymhub'
+import { validVpa, DEFAULT_SCHEDULE, FACILITIES, MAX_PHOTOS, WEEKDAY_SHORT, getContact, gymPhotos, mapsUrl, saveGym, type GymListing, type GymPlan, type WeekSchedule } from '../../lib/gymhub'
 import { Button, Card, Field, NumInput, Sheet, cx, inputCls, toast } from '../../ui/kit'
 import { FACILITY_ICON, planLabel } from './GymView'
 
@@ -28,6 +28,9 @@ export function RegisterGym({ edit, claim, onClose, onSaved }: { edit?: GymListi
   const [facilities, setFacilities] = useState<string[]>(edit?.facilities ?? [])
   const [plans, setPlans] = useState<GymPlan[]>(edit?.plans ?? [])
   const [currency, setCurrency] = useState(edit?.currency ?? '₹')
+  const [upiId, setUpiId] = useState(edit?.upiId ?? '')
+  const [payeeName, setPayeeName] = useState(edit?.payeeName ?? '')
+  const [trialDays, setTrialDays] = useState(edit?.trialDays ?? 0)
   const [photos, setPhotos] = useState<string[]>([])
   const [ownerName, setOwnerName] = useState('')
   const [ownerPhone, setOwnerPhone] = useState('')
@@ -47,7 +50,7 @@ export function RegisterGym({ edit, claim, onClose, onSaved }: { edit?: GymListi
   }, [edit])
 
   const digits = ownerPhone.replace(/\D/g, '').length
-  const problems = [!name.trim() && 'gym name', !loc && 'location', digits < 8 && 'your phone number', !ownerName.trim() && 'your name', !confirm && 'the ownership confirmation', plans.some((p) => !p.name.trim() || !(p.price > 0)) && 'plan names and prices'].filter(Boolean) as string[]
+  const problems = [!name.trim() && 'gym name', !loc && 'location', digits < 8 && 'your phone number', !ownerName.trim() && 'your name', !confirm && 'the ownership confirmation', upiId.trim() !== '' && !validVpa(upiId) && 'a valid UPI ID (like name@okaxis)', plans.some((p) => !p.name.trim() || !(p.price > 0)) && 'plan names and prices'].filter(Boolean) as string[]
 
   async function addPhotos(files: FileList | null) {
     if (!files) return
@@ -81,6 +84,9 @@ export function RegisterGym({ edit, claim, onClose, onSaved }: { edit?: GymListi
           facilities,
           plans: plans.map((p) => ({ ...p, name: p.name.trim().slice(0, 40) })),
           currency,
+          upiId: upiId.trim(),
+          payeeName: payeeName.trim().slice(0, 60),
+          trialDays,
           osmId: edit?.osmId ?? claim?.id ?? null,
         },
         photos,
@@ -177,6 +183,25 @@ export function RegisterGym({ edit, claim, onClose, onSaved }: { edit?: GymListi
                     <input className={cx(inputCls, '!h-11 text-[15px] flex-1')} value={p.name} maxLength={40} placeholder="Plan name" onChange={(e) => setPlans(plans.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
                     <NumInput className="w-32 !h-11" value={p.price || null} onChange={(v) => setPlans(plans.map((x, j) => (j === i ? { ...x, price: v ?? 0 } : x)))} placeholder="Price" suffix={currency.trim()} />
                   </div>
+                  {p.months > 0 && (
+                    <div className="flex gap-1.5 flex-wrap">
+                      {(
+                        [
+                          ['plain', 'Gym only'],
+                          ['pt', '+ Personal trainer'],
+                          ['addon', 'PT add-on only'],
+                        ] as const
+                      ).map(([k, label]) => {
+                        const cur = p.addon ? 'addon' : p.includesPT ? 'pt' : 'plain'
+                        return (
+                          <button key={k} onClick={() => setPlans(plans.map((x, j) => (j === i ? { ...x, includesPT: k === 'pt', addon: k === 'addon' } : x)))} className={cx('h-8 px-2.5 rounded-lg text-[12px] border', cur === k ? 'bg-acid text-acid-ink border-acid font-semibold' : 'border-line text-dim')}>
+                            {label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                  {p.addon && <p className="text-[11px] text-faint">Bought on top of a membership. Gives a personal trainer for this period without changing membership dates.</p>}
                 </Card>
               ))}
               {plans.length < 12 && (
@@ -190,6 +215,9 @@ export function RegisterGym({ edit, claim, onClose, onSaved }: { edit?: GymListi
                   <Button size="sm" onClick={() => addPlan(12)}>
                     + Yearly
                   </Button>
+                  <Button size="sm" onClick={() => setPlans([...plans, { name: 'Personal training', months: 1, price: 0, addon: true }])}>
+                    + PT add-on
+                  </Button>
                   {!plans.some((p) => p.months === 0) && (
                     <Button size="sm" onClick={() => addPlan(0)}>
                       + Day pass
@@ -197,6 +225,26 @@ export function RegisterGym({ edit, claim, onClose, onSaved }: { edit?: GymListi
                   )}
                 </div>
               )}
+            </Section>
+
+            <Section title="Payments & free trial" hint="Members pay you directly by UPI in the app after you approve them. REPD never holds the money.">
+              <Field label="Your UPI ID" hint="Use a business / merchant UPI ID if you have one. Some UPI apps block payment links to personal IDs.">
+                <input className={inputCls} value={upiId} onChange={(e) => setUpiId(e.target.value.replace(/\s/g, ''))} placeholder="ironhouse@okaxis" autoCapitalize="none" />
+              </Field>
+              <Field label="Name shown when paying">
+                <input className={inputCls} value={payeeName} maxLength={60} onChange={(e) => setPayeeName(e.target.value)} placeholder={name || 'Iron House Fitness'} />
+              </Field>
+              <div>
+                <div className="text-[12px] font-medium text-dim mb-1.5 px-1">Free trial for new members</div>
+                <div className="flex gap-2">
+                  {[0, 1, 3, 7].map((d) => (
+                    <button key={d} onClick={() => setTrialDays(d)} className={cx('flex-1 h-10 rounded-xl text-[13px] border', trialDays === d ? 'bg-white text-black border-white font-semibold' : 'border-line text-dim')}>
+                      {d === 0 ? 'Off' : `${d} day${d === 1 ? '' : 's'}`}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[12px] text-faint mt-1.5 px-1">One free trial per person at your gym. You still approve each one.</p>
+              </div>
             </Section>
 
             <Section title="Facilities">

@@ -71,6 +71,7 @@ export function GymCard({ gym, distanceKm, mine, onClick }: { gym: GymListing; d
               </div>
             )}
             {price.dayPass && <div className="text-[11px] text-dim num">Day pass {money(gym.currency, price.dayPass)}</div>}
+            {!!gym.trialDays && <div className="text-[11px] text-acid font-semibold">Free {gym.trialDays}-day trial</div>}
           </div>
         )}
       </div>
@@ -84,7 +85,8 @@ export function GymPageBody({ gym, photos, distanceKm }: { gym: GymListing; phot
   const [idx, setIdx] = useState(0)
   const status = openStatus(gym.schedule, new Date())
   const today = (new Date().getDay() + 6) % 7
-  const monthly = gym.plans.filter((p) => p.months > 0)
+  const monthly = gym.plans.filter((p) => p.months > 0 && !p.addon)
+  const addons = gym.plans.filter((p) => p.addon)
   const base = monthly.find((p) => p.months === 1) ?? monthly[0]
   const basePerMonth = base ? base.price / base.months : 0
   const dayPass = gym.plans.filter((p) => p.months === 0)
@@ -141,9 +143,18 @@ export function GymPageBody({ gym, photos, distanceKm }: { gym: GymListing; phot
 
       {gym.about && <p className="text-[15px] leading-relaxed whitespace-pre-line text-white/90">{gym.about}</p>}
 
-      {(monthly.length > 0 || dayPass.length > 0) && (
+      {(monthly.length > 0 || dayPass.length > 0 || !!gym.trialDays) && (
         <div>
           <Label>Membership</Label>
+          {!!gym.trialDays && (
+            <div className="mb-2 rounded-2xl border border-acid/40 bg-acid/[0.06] px-4 py-3 flex items-center justify-between">
+              <div>
+                <div className="font-semibold">Free trial</div>
+                <div className="text-[12px] text-dim">{gym.trialDays} day{gym.trialDays === 1 ? '' : 's'} · one per person</div>
+              </div>
+              <div className="font-display text-[20px] font-bold text-acid">FREE</div>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2">
             {[...dayPass, ...monthly].map((p, i) => {
               const perMo = p.months > 0 ? Math.round(p.price / p.months) : null
@@ -153,13 +164,28 @@ export function GymPageBody({ gym, photos, distanceKm }: { gym: GymListing; phot
                   <div className="text-[12px] text-dim">{planLabel(p.months)}</div>
                   <div className="font-display text-[22px] font-bold num leading-tight mt-0.5">{money(gym.currency, p.price)}</div>
                   {p.name.toLowerCase() !== planLabel(p.months).toLowerCase() && <div className="text-[12px] mt-1 truncate">{p.name}</div>}
+                  {p.includesPT && <div className="text-[11px] text-cyan font-semibold mt-0.5">👤 With personal trainer</div>}
                   {perMo && p.months > 1 && <div className="text-[11px] text-dim num">{money(gym.currency, perMo)}/mo</div>}
                   {save >= 5 && <div className="text-[11px] text-acid font-semibold mt-0.5">Save {save}%</div>}
                 </div>
               )
             })}
           </div>
-          <p className="text-[12px] text-faint mt-2">Pay at the gym. REPD doesn’t handle payments.</p>
+          {addons.length > 0 && (
+            <div className="mt-2 rounded-2xl border border-cyan/30 bg-cyan/[0.04] p-3">
+              <div className="text-[13px] font-semibold">👤 Personal training add-on</div>
+              <div className="text-[12px] text-dim mb-2">For members, on top of any membership. A trainer plans your workouts and diet and checks in with you.</div>
+              {addons.map((p, i) => (
+                <div key={i} className="flex justify-between text-[14px] py-1">
+                  <span>
+                    {p.name} <span className="text-dim text-[12px]">· {planLabel(p.months)}</span>
+                  </span>
+                  <span className="num font-bold">{money(gym.currency, p.price)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="text-[12px] text-faint mt-2">{gym.upiId ? 'Request a plan below. Once the gym approves, pay them by UPI right in the app.' : 'Request a plan below, then pay at the gym.'}</p>
         </div>
       )}
 

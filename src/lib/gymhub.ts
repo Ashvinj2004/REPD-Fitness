@@ -23,7 +23,16 @@ export interface GymPlan {
   /** 0 = day pass */
   months: number
   price: number
+  /** membership that also includes a personal trainer */
+  includesPT?: boolean
+  /** personal-training add-on bought on top of an active membership (doesn't change membership dates) */
+  addon?: boolean
 }
+
+/** Does this gym sell personal training (so trainers are only for members who paid for it)? */
+export const sellsPT = (plans: GymPlan[]) => plans.some((p) => p.includesPT || p.addon)
+/** Is personal training active for this member today? */
+export const ptActive = (m: Pick<GymMember, 'ptUntil'> | null | undefined, today = ymd()) => !!m?.ptUntil && m.ptUntil >= today
 
 /** "HH:MM" 24h. A day can have several sessions, e.g. morning 5–11 and evening 4–10. */
 export interface Slot {
@@ -88,6 +97,11 @@ export interface GymListing {
   schedule?: WeekSchedule | null
   /** e.g. "Ladies batch 11 am–1 pm" */
   hoursNote?: string
+  /** where members pay (UPI VPA, ideally a business/merchant one) */
+  upiId?: string
+  payeeName?: string
+  /** free trial length in days (0/undefined = no trial). One per account per gym. */
+  trialDays?: number
   currency: string
   cover: string | null
   photoCount: number
@@ -118,22 +132,42 @@ export interface GymMember {
   accessUntil?: number
   renewRequested?: boolean
   stats?: { workoutsThisMonth: number; streakWeeks: number }
+  /** what they asked for (join or renewal): a plan / day pass, or the free trial */
+  request?: MemberRequest | null
+  /** owner approved the request; for paid plans the member can now pay */
+  approved?: boolean
+  /** member says they paid (UPI ref optional); the owner still confirms */
+  paidClaimAt?: number | null
+  payRef?: string | null
+  /** the current period is the gym's free trial */
+  trial?: boolean
+  /** personal training paid until (inclusive); trainers only get access while this (+ cool-off) lasts */
+  ptUntil?: string | null
+  ptAccessUntil?: number | null
   /** assigned by the gym owner */
   trainerUid?: string
   trainerName?: string
 }
 
+export interface MemberRequest {
+  kind: 'plan' | 'trial'
+  plan: GymPlan | null
+  /** trial length (days) at the time of the request */
+  days?: number
+}
+
 export type MembershipState =
   | { kind: 'none' }
   | { kind: 'requested' }
+  | { kind: 'approved' }
   | { kind: 'active'; daysLeft: number }
   | { kind: 'grace'; daysLeftToRenew: number }
   | { kind: 'expired' }
 
 /** Pure + testable. */
-export function membershipState(m: Pick<GymMember, 'status' | 'endDate'> | null | undefined, today: string): MembershipState {
+export function membershipState(m: Pick<GymMember, 'status' | 'endDate' | 'approved'> | null | undefined, today: string): MembershipState {
   if (!m) return { kind: 'none' }
-  if (m.status === 'requested') return { kind: 'requested' }
+  if (m.status === 'requested') return { kind: (m as GymMember).approved ? 'approved' : 'requested' }
   if (m.status === 'ended' || !m.endDate) return { kind: 'expired' }
   const left = daysBetween(today, m.endDate)
   if (left >= 0) return { kind: 'active', daysLeft: left }
@@ -277,7 +311,7 @@ export async function getMember(gymId: string, uid?: string): Promise<GymMember 
   return s.exists() ? (s.data() as GymMember) : null
 }
 
-export async function requestJoin(gym: Pick<GymListing, 'id' | 'name'>, name: string, onBoard: boolean, note: string, profile: Profile): Promise<void> {
+export async function requestJoin(gym: Pick<GymListing, 'id' | 'name'>, name: string, onBoard: boolean, note: string, profile: Profile, request: MemberRequest | null = null): Promise<void> {
   const { fs, user } = need()
   const prev = profile.membership
   if (prev && prev.gymId !== gym.id) {
@@ -289,19 +323,36 @@ export async function requestJoin(gym: Pick<GymListing, 'id' | 'name'>, name: st
   const existing = await getDoc(ref)
   if (existing.exists()) {
     // Ended → asking to come back
-    await updateDoc(ref, { status: 'requested', name: name.slice(0, 40), photo: user.photo, onBoard, note: note.slice(0, 200), requestedAt: serverTimestamp() })
+    await updateDoc(ref, { status: 'requested', name: name.slice(0, 40), photo: user.photo, onBoard, note: note.slice(0, 200), request, paidClaimAt: null, payRef: null, requestedAt: serverTimestamp() })
   } else {
-    await setDoc(ref, { uid: user.uid, name: name.trim().slice(0, 40) || 'Member', photo: user.photo, status: 'requested', onBoard, note: note.trim().slice(0, 200), requestedAt: serverTimestamp() })
+    await setDoc(ref, { uid: user.uid, name: name.trim().slice(0, 40) || 'Member', photo: user.photo, status: 'requested', onBoard, note: note.trim().slice(0, 200), request, requestedAt: serverTimestamp() })
   }
   await patch<Profile>('profile', 'me', { membership: { gymId: gym.id, gymName: gym.name } })
 }
 
-export async function requestRenewal(gymId: string): Promise<void> {
+export async function requestRenewal(gymId: string, plan: GymPlan | null = null): Promise<void> {
   const { fs, user } = need()
   const ref = doc(fs, 'gyms', gymId, 'members', user.uid)
   const m = await getMember(gymId)
-  if (m?.status === 'ended') await updateDoc(ref, { status: 'requested', requestedAt: serverTimestamp() })
-  else await updateDoc(ref, { renewRequested: true })
+  const request: MemberRequest | null = plan ? { kind: 'plan', plan } : null
+  if (m?.status === 'ended') await updateDoc(ref, { status: 'requested', request, paidClaimAt: null, payRef: null, requestedAt: serverTimestamp() })
+  else await updateDoc(ref, { renewRequested: true, request, paidClaimAt: null, payRef: null })
+}
+
+/** Member: "I've paid" (after paying the gym by UPI). The owner still confirms before anything activates. */
+export async function claimPaid(gymId: string, ref: string): Promise<void> {
+  const { fs, user } = need()
+  await updateDoc(doc(fs, 'gyms', gymId, 'members', user.uid), { paidClaimAt: Date.now(), payRef: ref.trim().slice(0, 40) || null })
+}
+
+/** Has this account already used its free trial at this gym? */
+export async function trialUsed(gymId: string, uid?: string): Promise<boolean> {
+  const { fs, user } = need()
+  try {
+    return (await getDoc(doc(fs, 'trials', `${gymId}_${uid ?? user.uid}`))).exists()
+  } catch {
+    return false
+  }
 }
 
 /** Leave (or cancel a request). Back to browsing gyms. */
@@ -330,6 +381,99 @@ export async function activateMember(gymId: string, m: GymMember, plan: GymPlan 
     renewRequested: deleteField(),
     approvedAt: serverTimestamp(),
   })
+}
+
+/** Owner: approve a join/renewal request. Paid plans then wait for payment; nothing activates yet. */
+export async function approveRequest(gymId: string, uid: string): Promise<void> {
+  const { fs } = need()
+  await updateDoc(doc(fs, 'gyms', gymId, 'members', uid), { approved: true, approvedAt: serverTimestamp() })
+}
+
+/** Owner: start the free trial (one per account per gym — the security rules refuse a second). */
+export async function startTrial(gymId: string, m: GymMember, days: number): Promise<void> {
+  const { fs } = need()
+  const start = ymd()
+  const end = addDays(start, Math.max(1, days) - 1)
+  const b = writeBatch(fs)
+  b.set(doc(fs, 'trials', `${gymId}_${m.uid}`), { gymId, uid: m.uid, days, startedAt: Date.now() })
+  b.update(doc(fs, 'gyms', gymId, 'members', m.uid), {
+    status: 'active',
+    trial: true,
+    plan: `Free trial (${days} day${days === 1 ? '' : 's'})`,
+    startDate: start,
+    endDate: end,
+    accessUntil: accessUntil(end),
+    request: null,
+    approved: false,
+    renewRequested: deleteField(),
+  })
+  await b.commit()
+}
+
+export type PayMethod = 'upi' | 'cash'
+export interface Sale {
+  id?: string
+  memberUid: string
+  memberName: string
+  plan: string
+  months: number
+  amount: number
+  currency: string
+  method: PayMethod
+  month: string
+  createdAt: number
+}
+
+/**
+ * Owner: "Payment received". Activates (or extends) the membership and records the sale.
+ * Sales made through REPD are what the monthly REPD commission is based on.
+ */
+export async function confirmPayment(gym: Pick<GymListing, 'id' | 'currency'>, m: GymMember, plan: GymPlan, startDate: string, method: PayMethod): Promise<void> {
+  const { fs } = need()
+  const end = planEndDate(startDate, plan.months)
+  const b = writeBatch(fs)
+  const pt = plan.includesPT || plan.addon ? { ptUntil: end, ptAccessUntil: accessUntil(end) } : {}
+  if (plan.addon) {
+    // PT add-on: membership dates stay as they are; only personal training is extended.
+    b.update(doc(fs, 'gyms', gym.id, 'members', m.uid), { ...pt, request: null, approved: false, paidClaimAt: null, payRef: null, renewRequested: deleteField() })
+  } else
+  b.update(doc(fs, 'gyms', gym.id, 'members', m.uid), {
+    ...pt,
+    status: 'active',
+    trial: false,
+    plan: plan.name,
+    startDate,
+    endDate: end,
+    accessUntil: accessUntil(end),
+    request: null,
+    approved: false,
+    paidClaimAt: null,
+    payRef: null,
+    renewRequested: deleteField(),
+    approvedAt: serverTimestamp(),
+  })
+  const sale: Sale = { memberUid: m.uid, memberName: m.name, plan: plan.addon ? `${plan.name} (PT add-on)` : plan.name, months: plan.months, amount: plan.price, currency: gym.currency, method, month: ymd().slice(0, 7), createdAt: Date.now() }
+  b.set(doc(collection(fs, 'gyms', gym.id, 'sales')), sale)
+  await b.commit()
+}
+
+export async function gymSales(gymId: string): Promise<Sale[]> {
+  const { fs } = need()
+  const snap = await getDocs(collection(fs, 'gyms', gymId, 'sales'))
+  return snap.docs.map((d) => ({ ...(d.data() as Sale), id: d.id })).sort((a, b) => b.createdAt - a.createdAt)
+}
+
+/** UPI deep link (opens GPay / PhonePe / Paytm with the amount filled in). */
+export function upiLink(p: { vpa: string; name: string; amount: number; note: string }): string {
+  const q = new URLSearchParams({ pa: p.vpa, pn: p.name, am: p.amount.toFixed(2), cu: 'INR', tn: p.note.slice(0, 50) })
+  return `upi://pay?${q.toString().replace(/\+/g, '%20').replace(/%40/g, '@')}`
+}
+export const validVpa = (v: string) => /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9]{2,64}$/.test(v.trim())
+
+/** Owner: small field updates on a member record (e.g. "payment not received"). */
+export async function updateMember(gymId: string, uid: string, changes: Partial<GymMember>): Promise<void> {
+  const { fs } = need()
+  await updateDoc(doc(fs, 'gyms', gymId, 'members', uid), changes)
 }
 
 export async function endMember(gymId: string, uid: string): Promise<void> {

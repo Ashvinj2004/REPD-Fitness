@@ -233,6 +233,9 @@ export function ProfileScreen({ profile: p, program }: { profile: Profile; progr
             e.target.value = ''
           }}
         />
+        <Button block variant="ghost" onClick={() => up({ toursSeen: (p.toursSeen ?? []).filter((r) => r !== role) })}>
+          👋 Show the app tour
+        </Button>
         <Button block variant="ghost" className={cx(!showLifter && 'hidden')} onClick={() => setSources(true)}>
           📚 The science behind REPD
         </Button>

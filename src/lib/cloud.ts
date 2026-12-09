@@ -97,6 +97,8 @@ export function initCloud() {
     // Local test mode (npm run dev:emu): fake Google sign-in + a throwaway local database. Never in production builds.
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true })
     connectFirestoreEmulator(fs, '127.0.0.1', 8080)
+    // Test sign-in as any fake account: __emuSignIn('owner1', 'Ravi', 'ravi@test.com')
+    ;(window as unknown as Record<string, unknown>).__emuSignIn = (sub: string, name: string, email = `${sub}@test.com`) => signInWithCredential(auth!, GoogleAuthProvider.credential(JSON.stringify({ sub, email, email_verified: true, name })))
   }
   if (!native) getRedirectResult(auth).catch((e) => set({ error: friendly(e) }))
   onAuthStateChanged(auth, (u) => {

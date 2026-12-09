@@ -144,7 +144,7 @@ export function GymsTab({ profile }: { profile: Profile }) {
   return (
     <>
       {gymId && member !== undefined && cloud.user && (
-        <MyMembership gymId={gymId} gymName={profile.membership!.gymName} gym={mGym} member={member} state={state} myUid={cloud.user.uid} onChanged={refreshAll} onOpenGym={() => mGym && setPage({ gym: mGym })} />
+        <MyMembership profile={profile} gymId={gymId} gymName={profile.membership!.gymName} gym={mGym} member={member} state={state} myUid={cloud.user.uid} onChanged={refreshAll} onOpenGym={() => mGym && setPage({ gym: mGym })} />
       )}
 
       {mine.map((g) => (

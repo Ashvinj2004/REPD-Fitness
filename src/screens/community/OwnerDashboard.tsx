@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
+import { updateMember } from '../../lib/gymhub'
 import { addDays, fmtDate, ymd } from '../../lib/dates'
-import { activateMember, declineMember, deleteGym, endMember, getContact, gymMembers, membershipState, planEndDate, type GymListing, type GymMember } from '../../lib/gymhub'
+import { ptActive, sellsPT, approveRequest, confirmPayment, startTrial, declineMember, type PayMethod, deleteGym, endMember, getContact, gymMembers, membershipState, planEndDate, type GymListing, type GymMember } from '../../lib/gymhub'
 import { approveTrainer, assignTrainer, gymTrainers, removeTrainer, type Trainer } from '../../lib/coach'
 import { Badge, Button, Card, Field, SectionTitle, Segmented, Sheet, cx, inputCls, toast } from '../../ui/kit'
 import { money, planLabel } from './GymPage'
+import { requestLabel } from './Pay'
 
-/** Sheet version (from Community → Gyms). */
+/** Sheet version (from the Gym tab). */
 export function OwnerDashboard({ gym, onClose, onEdit, onChanged }: { gym: GymListing; onClose: () => void; onEdit: () => void; onChanged: () => void }) {
   return (
     <Sheet open onClose={onClose} title={gym.name} full>
@@ -105,34 +107,7 @@ export function OwnerPanel({ gym, onEdit, onDeleted }: { gym: GymListing; onEdit
             <>
               <SectionTitle>Requests</SectionTitle>
               {[...requests, ...renewals].map((m) => (
-                <Card key={m.uid}>
-                  <div className="flex items-center gap-3">
-                    <Avatar name={m.name} photo={m.photo} />
-                    <div className="flex-1 min-w-0">
-                      <div className="font-semibold truncate">{m.name}</div>
-                      <div className="text-[12px] text-dim">{m.status === 'active' ? `Wants to renew · ends ${fmtDate(m.endDate!)}` : 'Wants to join'}</div>
-                    </div>
-                  </div>
-                  {m.note && <div className="text-[13px] mt-2 px-3 py-2 rounded-xl bg-surface-2">“{m.note}”</div>}
-                  <div className="flex gap-2 mt-3">
-                    <Button size="sm" variant="primary" className="flex-1" onClick={() => setActivate(m)}>
-                      {m.status === 'active' ? 'Extend' : 'Approve'}
-                    </Button>
-                    {m.status === 'requested' && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={async () => {
-                          await declineMember(gym.id, m.uid)
-                          toast('Declined')
-                          load()
-                        }}
-                      >
-                        Decline
-                      </Button>
-                    )}
-                  </div>
-                </Card>
+                <RequestCard key={m.uid} gym={gym} m={m} onActivate={() => setActivate(m)} onChanged={load} />
               ))}
             </>
           )}
@@ -157,9 +132,15 @@ export function OwnerPanel({ gym, onEdit, onDeleted }: { gym: GymListing; onEdit
                           Extend
                         </Button>
                       </div>
-                      <button className="mt-2 ml-12 text-[12px] text-cyan" onClick={() => setAssign(m)}>
-                        {m.trainerName ? `📋 Trainer: ${m.trainerName} · change` : '+ Assign a trainer'}
-                      </button>
+                      {/* No PT record at all = assigned before the gym sold PT: keeps their trainer */}
+                      {!sellsPT(gym.plans) || ptActive(m) || (!m.ptUntil && m.trainerUid) ? (
+                        <button className="mt-2 ml-12 text-[12px] text-cyan" onClick={() => setAssign(m)}>
+                          {sellsPT(gym.plans) && m.ptUntil && `👤 PT until ${fmtDate(m.ptUntil)} · `}
+                          {m.trainerName ? `📋 Trainer: ${m.trainerName} · change` : '+ Assign a trainer'}
+                        </button>
+                      ) : (
+                        <div className="mt-2 ml-12 text-[12px] text-faint">{m.trainerName ? `PT ended · ${m.trainerName} no longer has access` : 'No personal training on their plan'}</div>
+                      )}
                     </div>
                   )
                 })}
@@ -183,7 +164,7 @@ export function OwnerPanel({ gym, onEdit, onDeleted }: { gym: GymListing; onEdit
 
           {members.length === 0 && (
             <Card>
-              <div className="text-[14px] text-dim">No members yet. Tell members to open REPD → Community → Gyms, find {gym.name} and tap “I’m a member”.</div>
+              <div className="text-[14px] text-dim">No members yet. Tell members to open REPD → Gym, find {gym.name} and tap “Join”.</div>
             </Card>
           )}
         </>
@@ -403,15 +384,23 @@ function ActivateSheet({ gym, m, onClose, onDone }: { gym: GymListing; m: GymMem
   // Extensions continue from the current end date, unless it has already passed.
   const defaultStart = extending && m.endDate! >= today ? addDays(m.endDate!, 1) : today
   const plans = gym.plans.length ? gym.plans : [{ name: 'Monthly', months: 1, price: 0 }]
-  const [plan, setPlan] = useState(0)
+  const asked = m.request?.plan ? plans.findIndex((x) => x.name === m.request!.plan!.name && x.months === m.request!.plan!.months) : -1
+  const [plan, setPlan] = useState(Math.max(0, asked))
+  const [method, setMethod] = useState<PayMethod>(m.paidClaimAt ? 'upi' : 'upi')
   const [start, setStart] = useState(defaultStart)
   const [busy, setBusy] = useState(false)
   const [confirmEnd, setConfirmEnd] = useState(false)
   const p = plans[plan]
   const end = planEndDate(start, p.months)
   return (
-    <Sheet open onClose={onClose} title={`${extending ? 'Extend' : 'Approve'} ${m.name}`}>
+    <Sheet open onClose={onClose} title={`${extending ? 'Extend' : 'Activate'} ${m.name}`}>
       <div className="space-y-4">
+        {m.paidClaimAt && (
+          <Card className="!border-acid/40 text-[13px]">
+            {m.name} says they paid{m.request?.plan ? ` ${money(gym.currency, m.request.plan.price)}` : ''}
+            {m.payRef ? <> · UPI ref <b className="num">{m.payRef}</b></> : ''}. Check your UPI app / bank before confirming.
+          </Card>
+        )}
         <div className="space-y-2">
           {plans.map((x, i) => (
             <button key={i} onClick={() => setPlan(i)} className={cx('w-full flex items-center justify-between px-4 h-14 rounded-2xl border text-left', i === plan ? 'border-acid bg-acid/10' : 'border-line bg-surface-2')}>
@@ -422,6 +411,10 @@ function ActivateSheet({ gym, m, onClose, onDone }: { gym: GymListing; m: GymMem
               {x.price > 0 && <span className="num">{money(gym.currency, x.price)}</span>}
             </button>
           ))}
+        </div>
+        <div>
+          <div className="text-[12px] font-medium text-dim mb-1.5 px-1">Paid by</div>
+          <Segmented value={method} onChange={setMethod} options={[{ value: 'upi', label: 'UPI' }, { value: 'cash', label: 'Cash / card at desk' }]} />
         </div>
         <Field label={extending ? 'Starts (day after current end)' : 'Starts'}>
           <input type="date" className={inputCls} value={start} onChange={(e) => e.target.value && setStart(e.target.value)} />
@@ -439,7 +432,7 @@ function ActivateSheet({ gym, m, onClose, onDone }: { gym: GymListing; m: GymMem
           onClick={async () => {
             setBusy(true)
             try {
-              await activateMember(gym.id, m, p, start)
+              await confirmPayment(gym, m, { name: p.name, months: p.months, price: p.price }, start, method)
               toast(`${m.name} is active until ${fmtDate(end)}`)
               onDone()
             } catch (e) {
@@ -448,7 +441,7 @@ function ActivateSheet({ gym, m, onClose, onDone }: { gym: GymListing; m: GymMem
             }
           }}
         >
-          Confirm (payment received)
+          Payment received{p.price > 0 ? ` · ${money(gym.currency, p.price)}` : ''}
         </Button>
         {m.status === 'active' &&
           (confirmEnd ? (
@@ -493,4 +486,73 @@ function Mini({ label, value, warn }: { label: string; value: number; warn?: boo
 
 export function Avatar({ name, photo }: { name: string; photo: string | null }) {
   return photo ? <img src={photo} alt="" referrerPolicy="no-referrer" className="w-9 h-9 rounded-full shrink-0" /> : <div className="w-9 h-9 rounded-full bg-surface-2 border border-line flex items-center justify-center text-[13px] font-bold shrink-0">{name.slice(0, 1).toUpperCase()}</div>
+}
+
+/** One join/renewal request: trial → start it; paid plan → approve, then wait for payment, then confirm. */
+function RequestCard({ gym, m, onActivate, onChanged }: { gym: GymListing; m: GymMember; onActivate: () => void; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const renewal = m.status === 'active'
+  const r = m.request
+  const run = (f: () => Promise<void>, msg: string) => async () => {
+    setBusy(true)
+    try {
+      await f()
+      toast(msg)
+      onChanged()
+    } catch (e) {
+      toast((e as Error).message.includes('permission') ? 'Not allowed: they may have already used their free trial here.' : (e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card>
+      <div className="flex items-center gap-3">
+        <Avatar name={m.name} photo={m.photo} />
+        <div className="flex-1 min-w-0">
+          <div className="font-semibold truncate">{m.name}</div>
+          <div className="text-[12px] text-dim">
+            {r?.plan?.addon ? 'Wants personal training' : renewal ? `Renewal · ends ${fmtDate(m.endDate!)}` : 'New member'} · {requestLabel(r, gym.currency)}
+          </div>
+        </div>
+        {m.paidClaimAt ? <Badge>Paid?</Badge> : m.approved ? <Badge tone="cyan">Awaiting payment</Badge> : r?.kind === 'trial' ? <Badge tone="violet">Trial</Badge> : null}
+      </div>
+      {m.note && <div className="text-[13px] mt-2 px-3 py-2 rounded-xl bg-surface-2">“{m.note}”</div>}
+      {m.paidClaimAt && (
+        <div className="text-[13px] mt-2 px-3 py-2 rounded-xl bg-acid/10 border border-acid/30">
+          Says they paid {r?.plan ? money(gym.currency, r.plan.price) : ''} by UPI{m.payRef ? ` · ref ${m.payRef}` : ''}. Check your UPI app, then confirm.
+        </div>
+      )}
+      <div className="flex gap-2 mt-3 flex-wrap">
+        {r?.kind === 'trial' && !renewal ? (
+          <Button size="sm" variant="primary" className="flex-1" disabled={busy} onClick={run(() => startTrial(gym.id, m, r.days ?? gym.trialDays ?? 1), `${m.name}’s free trial started`)}>
+            Start {r.days ?? gym.trialDays}-day free trial
+          </Button>
+        ) : !m.approved && r?.plan ? (
+          <Button size="sm" variant="primary" className="flex-1" disabled={busy} onClick={run(() => approveRequest(gym.id, m.uid), `Approved. ${m.name} can now pay in the app`)}>
+            Approve · {money(gym.currency, r.plan.price)}
+          </Button>
+        ) : (
+          <Button size="sm" variant="primary" className="flex-1" disabled={busy} onClick={onActivate}>
+            Payment received
+          </Button>
+        )}
+        {m.approved && !m.paidClaimAt && (
+          <Button size="sm" disabled={busy} onClick={onActivate}>
+            Paid at desk
+          </Button>
+        )}
+        {m.paidClaimAt && (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={run(() => updateMember(gym.id, m.uid, { paidClaimAt: null, payRef: null }), 'Marked as not received')}>
+            Not received
+          </Button>
+        )}
+        {!renewal && !m.approved && (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={run(() => declineMember(gym.id, m.uid), 'Declined')}>
+            Decline
+          </Button>
+        )}
+      </div>
+    </Card>
+  )
 }

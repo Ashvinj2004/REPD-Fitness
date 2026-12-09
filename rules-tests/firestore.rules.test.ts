@@ -246,3 +246,120 @@ describe('trainer feedback + role lookup', () => {
     await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'gymAreas/tepz1_5')))
   })
 })
+
+describe('in-app memberships, free trials and REPD billing', () => {
+  it('one free trial per account per gym; members cannot activate themselves', async () => {
+    const owner = env.authenticatedContext('owner').firestore()
+    const t1 = env.authenticatedContext('t1').firestore()
+    const rando = env.authenticatedContext('rando').firestore()
+    const req = { uid: 't1', name: 'T1', photo: null, status: 'requested', onBoard: false, note: '', request: { kind: 'trial', plan: null, days: 3 } }
+    await assertSucceeds(setDoc(doc(t1, 'gyms/g1/members/t1'), req))
+    await assertFails(updateDoc(doc(t1, 'gyms/g1/members/t1'), { approved: true })) // only the owner approves
+    await assertSucceeds(updateDoc(doc(t1, 'gyms/g1/members/t1'), { paidClaimAt: Date.now(), payRef: 'UPI123' }))
+
+    const trial = { status: 'active', trial: true, endDate: '2026-12-11', accessUntil: Date.now() + 9e8 }
+    // owner can't start a trial without the one-per-account record…
+    await assertFails(updateDoc(doc(owner, 'gyms/g1/members/t1'), trial))
+    // …nor write a trial record for a gym they don't own
+    await assertFails(setDoc(doc(rando, 'trials/g1_t1'), { gymId: 'g1', uid: 't1', days: 3 }))
+    const b = writeBatch(owner)
+    b.set(doc(owner, 'trials/g1_t1'), { gymId: 'g1', uid: 't1', days: 3 })
+    b.update(doc(owner, 'gyms/g1/members/t1'), trial)
+    await assertSucceeds(b.commit())
+    await assertSucceeds(getDoc(doc(t1, 'trials/g1_t1'))) // member can see they used it
+
+    // trial over, owner ends it, member asks again → second trial is impossible
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/members/t1'), { status: 'ended', trial: false, accessUntil: 0 }))
+    const b2 = writeBatch(owner)
+    b2.set(doc(owner, 'trials/g1_t1'), { gymId: 'g1', uid: 't1', days: 3 })
+    b2.update(doc(owner, 'gyms/g1/members/t1'), trial)
+    await assertFails(b2.commit())
+    await assertFails(deleteDoc(doc(owner, 'trials/g1_t1'))) // can't reset it either
+    // a paid plan is fine
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/members/t1'), { status: 'active', trial: false, endDate: '2027-01-08', accessUntil: Date.now() + 9e8 }))
+  })
+
+  it('sales: only the gym owner records them; only admins can change them', async () => {
+    const owner = env.authenticatedContext('owner').firestore()
+    const boss = env.authenticatedContext('boss').firestore()
+    const rando = env.authenticatedContext('rando').firestore()
+    const sale = { memberUid: 't1', memberName: 'T1', plan: 'Monthly', months: 1, amount: 1500, currency: '₹', method: 'upi', month: '2026-12', createdAt: Date.now() }
+    await assertSucceeds(setDoc(doc(owner, 'gyms/g1/sales/s1'), sale))
+    await assertFails(setDoc(doc(rando, 'gyms/g1/sales/s2'), sale))
+    await assertFails(getDocs(collection(rando, 'gyms/g1/sales')))
+    await assertFails(updateDoc(doc(owner, 'gyms/g1/sales/s1'), { amount: 1 })) // owner can't shrink the commission base
+    await assertFails(deleteDoc(doc(owner, 'gyms/g1/sales/s1')))
+    await assertSucceeds(getDocs(collection(boss, 'gyms/g1/sales')))
+  })
+
+  it('coupons and gym billing', async () => {
+    const owner = env.authenticatedContext('owner').firestore()
+    const boss = env.authenticatedContext('boss').firestore()
+    const rando = env.authenticatedContext('rando').firestore()
+    const month = 31 * 86400e3
+    await assertFails(setDoc(doc(owner, 'coupons/FREE99'), { code: 'FREE99', months: 99, active: true }))
+    await assertSucceeds(setDoc(doc(boss, 'coupons/LAUNCH3'), { code: 'LAUNCH3', months: 3, active: true }))
+    await assertSucceeds(setDoc(doc(boss, 'coupons/OLD1'), { code: 'OLD1', months: 1, active: false }))
+    await assertSucceeds(setDoc(doc(boss, 'config/billing'), { subscription: 199, commissionPct: 2, upiId: 'repd@okaxis', payeeName: 'REPD' }))
+    await assertFails(setDoc(doc(owner, 'config/billing'), { subscription: 0, commissionPct: 0, upiId: 'x@y', payeeName: 'x' }))
+    await assertFails(getDocs(collection(owner, 'coupons'))) // can't list codes
+
+    await assertFails(setDoc(doc(owner, 'billing/g1'), { coupon: 'OLD1', couponAt: 1, trialUntil: Date.now() + month })) // inactive
+    await assertFails(setDoc(doc(owner, 'billing/g1'), { coupon: 'LAUNCH3', couponAt: 1, trialUntil: Date.now() + 12 * month })) // longer than allowed
+    await assertFails(setDoc(doc(rando, 'billing/g1'), { coupon: 'LAUNCH3', couponAt: 1, trialUntil: Date.now() + 2 * month })) // not their gym
+    await assertSucceeds(setDoc(doc(owner, 'billing/g1'), { coupon: 'LAUNCH3', couponAt: 1, trialUntil: Date.now() + 3 * 30 * 86400e3 }))
+    await assertFails(setDoc(doc(owner, 'billing/g1'), { coupon: 'LAUNCH3', couponAt: 2, trialUntil: Date.now() + 3 * month }, { merge: true })) // only once
+
+    await assertSucceeds(setDoc(doc(owner, 'billing/g1/payments/p1'), { month: '2026-12', amount: 229, ref: 'UPI9', status: 'claimed', createdAt: 1 }))
+    await assertFails(setDoc(doc(owner, 'billing/g1/payments/p2'), { month: '2026-12', amount: 229, ref: null, status: 'confirmed', createdAt: 1 })) // can't self-confirm
+    await assertFails(updateDoc(doc(owner, 'billing/g1/payments/p1'), { status: 'confirmed' }))
+    await assertSucceeds(updateDoc(doc(boss, 'billing/g1/payments/p1'), { status: 'confirmed' }))
+    await assertFails(getDoc(doc(rando, 'billing/g1')))
+  })
+})
+
+describe('trainer edits + two-way messages', () => {
+  it('only the assigned trainer publishes plan/targets; client only marks applied/dismissed', async () => {
+    const owner = env.authenticatedContext('owner').firestore()
+    const coach = env.authenticatedContext('coach').firestore()
+    const other = env.authenticatedContext('coach2').firestore()
+    const mem = env.authenticatedContext('m3').firestore()
+    // make sure m3 is active and assigned to coach again
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/members/m3'), { status: 'active', trainerUid: 'coach', accessUntil: Date.now() + 9e8 }))
+    const c = { fromUid: 'coach', fromName: 'Coach', program: [{ id: 'd1', name: 'Push', rest: false, exercises: [] }], programName: 'Plan', targets: { training: { kcal: 2400, protein: 150, carbs: 280, fat: 70 }, rest: { kcal: 2100, protein: 150, carbs: 200, fat: 70 } }, note: '', updatedAt: Date.now(), appliedAt: null, dismissedAt: null }
+    await assertFails(setDoc(doc(other, 'gyms/g1/members/m3/coaching/current'), { ...c, fromUid: 'coach2' })) // not their client
+    await assertFails(setDoc(doc(mem, 'gyms/g1/members/m3/coaching/current'), { ...c, fromUid: 'm3' })) // client can't forge it
+    await assertSucceeds(setDoc(doc(coach, 'gyms/g1/members/m3/coaching/current'), c))
+    await assertSucceeds(getDoc(doc(mem, 'gyms/g1/members/m3/coaching/current')))
+    await assertFails(updateDoc(doc(mem, 'gyms/g1/members/m3/coaching/current'), { 'targets.training.kcal': 5000 }))
+    await assertSucceeds(updateDoc(doc(mem, 'gyms/g1/members/m3/coaching/current'), { appliedAt: Date.now() }))
+    // trainer still can't write the client's own data
+    await assertFails(setDoc(doc(coach, 'users/m3/program/me'), { id: 'me', updatedAt: 1 }))
+  })
+  it('client replies; each side marks only the other’s messages read', async () => {
+    const coach = env.authenticatedContext('coach').firestore()
+    const mem = env.authenticatedContext('m3').firestore()
+    const rando = env.authenticatedContext('rando').firestore()
+    await assertSucceeds(setDoc(doc(mem, 'gyms/g1/members/m3/notes/r1'), { fromUid: 'm3', fromName: 'M3', text: 'Thanks coach!', area: 'general', createdAt: Date.now(), read: false }))
+    await assertFails(setDoc(doc(rando, 'gyms/g1/members/m3/notes/r2'), { fromUid: 'rando', fromName: 'R', text: 'spam', area: 'general', createdAt: Date.now(), read: false }))
+    await assertFails(updateDoc(doc(mem, 'gyms/g1/members/m3/notes/r1'), { read: true })) // own message
+    await assertSucceeds(updateDoc(doc(coach, 'gyms/g1/members/m3/notes/r1'), { read: true }))
+  })
+})
+
+describe('personal training gates trainer access', () => {
+  it('trainer access ends when paid PT ends, even if the membership is still active', async () => {
+    const owner = env.authenticatedContext('owner').firestore()
+    const coach = env.authenticatedContext('coach').firestore()
+    const mem = env.authenticatedContext('m3').firestore()
+    await assertSucceeds(setDoc(doc(mem, 'shares/m3'), { trainerUid: 'coach', gymId: 'g1', tables: ['workouts'] }))
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/members/m3'), { status: 'active', trainerUid: 'coach', accessUntil: Date.now() + 9e8, ptUntil: '2099-01-01', ptAccessUntil: Date.now() + 9e8 }))
+    await assertSucceeds(getDocs(collection(coach, 'users/m3/workouts')))
+    const c = { fromUid: 'coach', fromName: 'C', program: null, programName: null, targets: null, note: 'x', updatedAt: Date.now() }
+    await assertSucceeds(setDoc(doc(coach, 'gyms/g1/members/m3/coaching/current'), c))
+    // PT lapses (membership still active)
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/members/m3'), { ptUntil: '2026-01-01', ptAccessUntil: Date.now() - 1000 }))
+    await assertFails(getDocs(collection(coach, 'users/m3/workouts')))
+    await assertFails(setDoc(doc(coach, 'gyms/g1/members/m3/coaching/current'), { ...c, updatedAt: Date.now() }))
+  })
+})

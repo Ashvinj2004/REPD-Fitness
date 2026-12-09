@@ -9,7 +9,8 @@ import { WEEKDAYS } from '../../lib/training'
 import { importPlanFile } from '../../lib/planImport'
 import { Button, Chip, Field, NumInput, Segmented, Sheet, Toggle, cx, inputCls, toast } from '../../ui/kit'
 
-export function ProgramEditor({ program, profile, onClose }: { program: Program; profile: Profile; onClose: () => void }) {
+/** Edit a plan. `onSave` lets a trainer use the same editor for a client's plan (sent as a suggestion). */
+export function ProgramEditor({ program, profile, onClose, onSave, title = 'Edit plan', saveLabel }: { program: Program; profile: Profile; onClose: () => void; onSave?: (days: DayDef[]) => Promise<void>; title?: string; saveLabel?: string }) {
   const [days, setDays] = useState<DayDef[]>(() => structuredClone(program.days))
   const [di, setDi] = useState(0)
   const [editEx, setEditEx] = useState<ExerciseDef | null>(null)
@@ -28,13 +29,18 @@ export function ProgramEditor({ program, profile, onClose }: { program: Program;
   }
 
   async function persist(next: DayDef[] = days, extra: Partial<Program> = {}) {
+    if (onSave) {
+      await onSave(next)
+      onClose()
+      return
+    }
     await save<Program>('program', { ...program, days: next, source: program.source === 'auto' ? 'user' : program.source, ...extra })
     toast('Plan saved ✓')
     onClose()
   }
 
   return (
-    <Sheet open onClose={onClose} title="Edit plan" full>
+    <Sheet open onClose={onClose} title={title} full>
       <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-5 px-5 pb-3">
         {days.map((d, i) => (
           <Chip key={d.id} active={i === di} onClick={() => setDi(i)}>
@@ -149,7 +155,7 @@ export function ProgramEditor({ program, profile, onClose }: { program: Program;
 
       <div className="sticky bottom-0 -mx-5 px-5 pt-3 pb-2 mt-4 bg-gradient-to-t from-[#0f0f12] via-[#0f0f12] to-transparent">
         <Button variant="primary" size="lg" block onClick={() => persist()}>
-          Save plan
+          {saveLabel ?? 'Save plan'}
         </Button>
       </div>
 

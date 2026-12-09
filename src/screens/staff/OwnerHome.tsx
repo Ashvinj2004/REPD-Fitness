@@ -6,6 +6,7 @@ import { Button, Card, Chip, Screen } from '../../ui/kit'
 import { AdminSheet } from '../community/AdminSheet'
 import { OwnerPanel } from '../community/OwnerDashboard'
 import { RegisterGym } from '../community/RegisterGym'
+import { OwnerBilling } from './OwnerBilling'
 import { findGyms, type Gym } from '../../lib/gyms'
 
 /** Home screen for gym owners: their gym's dashboard. */
@@ -62,6 +63,7 @@ export function OwnerHome({ profile }: { profile: Profile }) {
               <Chip onClick={() => setRegister({})}>+ Add gym</Chip>
             </div>
           )}
+          {gym && <OwnerBilling key={`b${gym.id}`} gym={gym} />}
           {gym && <OwnerPanel key={gym.id} gym={gym} onEdit={() => setRegister({ edit: gym })} onDeleted={load} />}
           {gyms.length === 1 && (
             <button className="text-[12px] text-faint w-full" onClick={() => setRegister({})}>

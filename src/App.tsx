@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { kvGet } from './lib/db'
+import { kvGet, patch, type Profile } from './lib/db'
+import { IntroSlides } from './screens/IntroSlides'
 import { useProfile, useProgram, useWorkouts } from './lib/hooks'
 import { useCloud } from './lib/cloud'
 import { useCardioSession } from './lib/cardio'
@@ -8,7 +9,7 @@ import { onAfterSync } from './lib/cloud'
 import { publishMyStats } from './lib/social'
 import { publishMemberStats } from './lib/gymhub'
 import { resolveRole } from './lib/roles'
-import { memberNotes } from './lib/coach'
+import { autoApplyCoaching, coachingPending, getCoaching, memberNotes } from './lib/coach'
 import { Community } from './screens/community/Community'
 import { OwnerHome } from './screens/staff/OwnerHome'
 import { TrainerHome } from './screens/staff/TrainerHome'
@@ -56,6 +57,7 @@ export default function App() {
         publishMyStats().catch(() => {})
         publishMemberStats().catch(() => {})
         resolveRole().catch(() => {})
+        autoApplyCoaching().catch(() => {})
       }),
     [],
   )
@@ -65,10 +67,12 @@ export default function App() {
   const memberGym = profile?.membership?.gymId
   useEffect(() => {
     if (!cloud.user || !memberGym) return setNotesDot(false)
-    memberNotes(memberGym, cloud.user.uid)
-      .then((n) => setNotesDot(n.some((x) => !x.read)))
+    const me = cloud.user.uid
+    Promise.all([memberNotes(memberGym, me).catch(() => []), getCoaching(memberGym).catch(() => null)])
+      .then(([n, c]) => setNotesDot(n.some((x) => !x.read && x.fromUid !== me) || coachingPending(c)))
       .catch(() => setNotesDot(false))
   }, [cloud.user, memberGym, tab])
+
 
   if (profile === undefined || program === undefined || !cloud.ready) return <Splash />
   if (!profile || !profile.onboarded || !program) return (
@@ -95,6 +99,8 @@ export default function App() {
       {view === 'me' && <ProfileScreen profile={profile} program={program} />}
 
       <ToastHost />
+      {/* Role-specific intro, shown once per role after setup (Me → "Show the app tour" replays it). Synced, so not again on other phones. */}
+      {!(profile.toursSeen ?? []).includes(role) && <IntroSlides role={role} onDone={() => patch<Profile>('profile', 'me', { toursSeen: [...new Set([...(profile.toursSeen ?? []), role])] })} />}
 
       <nav className="fixed bottom-0 left-0 right-0 z-30 glass border-t border-line pb-safe">
         <div className="max-w-lg mx-auto flex items-stretch px-2">
@@ -108,7 +114,7 @@ export default function App() {
             </>
           )}
           {role === 'owner' && <NavBtn active={view === 'page'} onClick={() => nav('page')} label="Gym page" icon={<IconStorefront />} />}
-          {role !== 'owner' && <NavBtn active={view === 'community'} onClick={() => nav('community')} label="Community" dot={notesDot && view !== 'community'} icon={<IconPeople />} />}
+          {role !== 'owner' && <NavBtn active={view === 'community'} onClick={() => nav('community')} label="Gym" dot={notesDot && view !== 'community'} icon={<IconPeople />} />}
           <button onClick={() => setTab('me')} className="relative flex-1 flex flex-col items-center justify-center gap-1 h-[68px]" aria-label="Profile">
             {view === 'me' && <span className="absolute top-0 w-10 h-0.5 rounded-full bg-acid shadow-[0_0_12px_2px_rgb(200_255_62/0.6)]" />}
             {cloud.user?.photo ? (

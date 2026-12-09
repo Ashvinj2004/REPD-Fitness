@@ -1,5 +1,5 @@
 import { addDoc, collection, deleteDoc, deleteField, doc, documentId, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
-import { patch, type Cardio, type Daily, type FoodEntry, type ManualPR, type Photo, type Profile, type Program, type Scan, type Workout } from './db'
+import { db, patch, save, type Cardio, type Daily, type DayDef, type FoodEntry, type MacroTargets, type ManualPR, type Photo, type Profile, type Program, type Scan, type Workout } from './db'
 import { cloudHandles } from './cloud'
 import { addDays, ymd } from './dates'
 import type { GymListing, GymMember } from './gymhub'
@@ -76,7 +76,7 @@ export async function myClients(gymId: string): Promise<GymMember[]> {
   // Only current members: once a membership ends (after the cool-off) the trainer can't see their data anyway.
   return snap.docs
     .map((d) => d.data() as GymMember)
-    .filter((m) => m.status === 'active' && (m.accessUntil ?? 0) > Date.now())
+    .filter((m) => m.status === 'active' && (m.accessUntil ?? 0) > Date.now() && (m.ptAccessUntil ?? m.accessUntil ?? 0) > Date.now())
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
@@ -206,13 +206,85 @@ export async function memberNotes(gymId: string, memberUid: string): Promise<Tra
   return snap.docs.map((d) => ({ ...(d.data() as Omit<TrainerNote, 'id'>), id: d.id }))
 }
 
-export async function markNotesRead(gymId: string, notes: TrainerNote[]): Promise<void> {
+/** Mark messages read: only the ones sent *to* me (works for both the client and their trainer). */
+export async function markNotesRead(gymId: string, notes: TrainerNote[], memberUid?: string): Promise<void> {
   const { fs, user } = need()
-  const unread = notes.filter((n) => !n.read)
+  const unread = notes.filter((n) => !n.read && n.fromUid !== user.uid)
   if (!unread.length) return
   const b = writeBatch(fs)
-  unread.forEach((n) => b.update(doc(fs, 'gyms', gymId, 'members', user.uid, 'notes', n.id), { read: true }))
+  unread.forEach((n) => b.update(doc(fs, 'gyms', gymId, 'members', memberUid ?? user.uid, 'notes', n.id), { read: true }))
   await b.commit()
+}
+
+/** Client → trainer reply. */
+export async function replyToTrainer(gymId: string, myName: string, text: string): Promise<void> {
+  const { fs, user } = need()
+  await addDoc(collection(fs, 'gyms', gymId, 'members', user.uid, 'notes'), { fromUid: user.uid, fromName: myName.slice(0, 40), text: text.trim().slice(0, 1000), area: 'general', createdAt: Date.now(), read: false })
+}
+
+// ───────────── trainer edits: plan + calorie targets (client applies) ─────────────
+
+export interface Coaching {
+  fromUid: string
+  fromName: string
+  program: DayDef[] | null
+  programName: string | null
+  targets: { training: MacroTargets; rest: MacroTargets } | null
+  note: string
+  updatedAt: number
+  appliedAt?: number | null
+  dismissedAt?: number | null
+}
+
+export async function getCoaching(gymId: string, memberUid?: string): Promise<Coaching | null> {
+  const { fs, user } = need()
+  const s = await getDoc(doc(fs, 'gyms', gymId, 'members', memberUid ?? user.uid, 'coaching', 'current')).catch(() => null)
+  return s?.exists() ? (s.data() as Coaching) : null
+}
+
+/** Trainer: publish a new plan and/or targets for a client (keeps the other part if not given). */
+export async function publishCoaching(gymId: string, memberUid: string, fromName: string, update: { program?: DayDef[]; programName?: string; targets?: Coaching['targets']; note?: string }): Promise<void> {
+  const { fs, user } = need()
+  const prev = await getCoaching(gymId, memberUid)
+  const next: Coaching = {
+    fromUid: user.uid,
+    fromName: fromName.slice(0, 40) || 'Your trainer',
+    program: update.program ?? prev?.program ?? null,
+    programName: update.programName ?? prev?.programName ?? null,
+    targets: update.targets !== undefined ? update.targets : (prev?.targets ?? null),
+    note: (update.note ?? '').slice(0, 500),
+    updatedAt: Date.now(),
+    appliedAt: null,
+    dismissedAt: null,
+  }
+  await setDoc(doc(fs, 'gyms', gymId, 'members', memberUid, 'coaching', 'current'), next)
+}
+
+/** Client: does this update still need a decision? */
+export const coachingPending = (c: Coaching | null) => !!c && !c.appliedAt && !c.dismissedAt && (!!c.program || !!c.targets)
+
+/** Client: apply the trainer's plan/targets to my own data (my plan, my calorie targets). */
+export async function applyCoaching(gymId: string, c: Coaching): Promise<void> {
+  const { fs, user } = need()
+  if (c.program?.length) {
+    const cur = await db.program.get('me')
+    await save<Program>('program', { ...(cur ?? { split: 'custom' as const }), id: 'me', name: c.programName || `Plan from ${c.fromName}`, split: 'custom', source: 'user', days: c.program })
+  }
+  if (c.targets) await patch<Profile>('profile', 'me', { overrideTraining: c.targets.training, overrideRest: c.targets.rest })
+  await updateDoc(doc(fs, 'gyms', gymId, 'members', user.uid, 'coaching', 'current'), { appliedAt: Date.now() })
+}
+
+export async function dismissCoaching(gymId: string): Promise<void> {
+  const { fs, user } = need()
+  await updateDoc(doc(fs, 'gyms', gymId, 'members', user.uid, 'coaching', 'current'), { dismissedAt: Date.now() })
+}
+
+/** After sync: clients who opted in ("let my trainer update directly") get updates applied automatically. */
+export async function autoApplyCoaching(): Promise<void> {
+  const p = await db.profile.get('me')
+  if (!p?.coachAuto || !p.membership || !cloudHandles()) return
+  const c = await getCoaching(p.membership.gymId)
+  if (c && coachingPending(c)) await applyCoaching(p.membership.gymId, c)
 }
 
 export async function deleteNote(gymId: string, memberUid: string, id: string): Promise<void> {

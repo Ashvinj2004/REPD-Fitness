@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Profile } from '../../lib/db'
 import { sendFeedback, useCloud } from '../../lib/cloud'
-import { gymPhotos, requestJoin, type GymListing } from '../../lib/gymhub'
+import { gymPhotos, requestJoin, trialUsed, type GymListing, type MemberRequest } from '../../lib/gymhub'
+import { PlanPicker } from './Pay'
 import { GymPageBody } from './GymView'
 import { Button, Card, Field, Sheet, Toggle, inputCls, toast } from '../../ui/kit'
 
@@ -17,11 +18,15 @@ export function GymPage({ gym, profile, distanceKm, onClose, onJoined }: { gym: 
   const [onBoard, setOnBoard] = useState(true)
   const [busy, setBusy] = useState(false)
   const [report, setReport] = useState<string | null>(null)
+  const [choice, setChoice] = useState<MemberRequest | null>(null)
+  const [trialFree, setTrialFree] = useState(true)
 
   useEffect(() => {
     setPhotos(null)
     setJoining(false)
     setReport(null)
+    setChoice(null)
+    if (gym?.trialDays && cloud.user) trialUsed(gym.id).then((u) => setTrialFree(!u))
     if (gym?.photoCount) gymPhotos(gym).then(setPhotos).catch(() => setPhotos([]))
   }, [gym])
 
@@ -44,13 +49,17 @@ export function GymPage({ gym, profile, distanceKm, onClose, onJoined }: { gym: 
             <div className="text-[14px] text-dim">Sign in with Google in the Me tab to join this gym on REPD.</div>
           </Card>
         ) : !joining ? (
-          <Button variant="primary" size="lg" block onClick={() => setJoining(true)}>
-            I’m a member — join on REPD
-          </Button>
+          <div className="space-y-2">
+            <Button variant="primary" size="lg" block onClick={() => setJoining(true)}>
+              {gym.trialDays ? `Join · free ${gym.trialDays}-day trial available` : 'Join this gym'}
+            </Button>
+            <p className="text-[12px] text-faint text-center">Pick a plan, day pass or free trial. The gym approves, then you pay by UPI in the app.</p>
+          </div>
         ) : (
           <Card className="space-y-3">
-            <div className="font-display text-[18px] font-bold">Ask to join {gym.name}</div>
-            <p className="text-[13px] text-dim">The gym approves your request and sets your plan and dates. Already paid? Tell them at the desk.</p>
+            <div className="font-display text-[18px] font-bold">Join {gym.name}</div>
+            <p className="text-[13px] text-dim">1. Choose below → 2. the gym approves → 3. pay by UPI here → 4. they confirm and you’re in. Already a member who paid at the desk? Pick your plan and mention it in the note.</p>
+            <PlanPicker gym={gym} trialAvailable={trialFree} value={choice} onChange={setChoice} />
             {elsewhere && <p className="text-[13px] text-warn">This replaces your gym “{elsewhere}”.</p>}
             <Field label="Your name (as the gym knows you)">
               <input className={inputCls} value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
@@ -62,11 +71,11 @@ export function GymPage({ gym, profile, distanceKm, onClose, onJoined }: { gym: 
             <Button
               variant="primary"
               block
-              disabled={busy || !name.trim()}
+              disabled={busy || !name.trim() || (!choice && (gym.plans.length > 0 || !!gym.trialDays))}
               onClick={async () => {
                 setBusy(true)
                 try {
-                  await requestJoin(gym, name, onBoard, note, profile)
+                  await requestJoin(gym, name, onBoard, note, profile, choice)
                   toast('Request sent ✓ The gym will approve it')
                   onJoined()
                   onClose()
@@ -77,7 +86,7 @@ export function GymPage({ gym, profile, distanceKm, onClose, onJoined }: { gym: 
                 }
               }}
             >
-              Send request
+              {choice?.kind === 'trial' ? 'Request free trial' : 'Send request'}
             </Button>
           </Card>
         )}
