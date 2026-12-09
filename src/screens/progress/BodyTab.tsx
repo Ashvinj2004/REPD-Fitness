@@ -37,8 +37,8 @@ export function BodyTab({ profile }: { profile: Profile }) {
 
   return (
     <>
-      <Card glow={!todayRow?.weightKg}>
-        <div className="text-[11px] font-semibold tracking-[0.14em] uppercase text-acid">Morning weigh-in</div>
+      <Card hero>
+        <div className="text-[11px] font-bold tracking-[0.14em] uppercase text-accent">Morning weigh-in</div>
         {todayRow?.weightKg ? (
           <div className="flex items-end justify-between mt-1">
             <div className="num text-[34px] font-bold">

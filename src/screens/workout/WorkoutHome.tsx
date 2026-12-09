@@ -128,19 +128,19 @@ export function WorkoutHome({ profile, program, workouts }: { profile: Profile; 
 
       {day ? (
         day.rest ? (
-          <Card className="!p-6">
-            <div className="text-[11px] font-semibold tracking-[0.14em] uppercase text-cyan">{isToday ? `Today · ${selWeekday}` : selWeekday}</div>
+          <Card className="!p-6" hero>
+            <div className="text-[11px] font-bold tracking-[0.14em] uppercase text-accent">{isToday ? `Today · ${selWeekday}` : selWeekday}</div>
             <div className="font-display text-[36px] font-bold mt-1">Rest day 🧘</div>
             <p className="text-dim mt-2 text-[15px]">Recovery is where you grow. Get your easy cardio or steps in below, sleep 7–9 h, hit your protein.</p>
           </Card>
         ) : (
-          <Card className="!p-0 overflow-hidden" glow={isToday}>
+          <Card className="!p-0 overflow-hidden" hero={isToday}>
             <div className="p-5 pb-4">
               <div className="flex items-center gap-2">
-                <span className={cx('text-[11px] font-semibold tracking-[0.14em] uppercase', isToday ? 'text-acid' : 'text-dim')}>{isToday ? `Today · ${selWeekday}` : selWeekday}</span>
+                <span className={cx('text-[11px] font-bold tracking-[0.14em] uppercase', isToday ? 'text-accent' : 'text-dim')}>{isToday ? `Today · ${selWeekday}` : selWeekday}</span>
                 {dl.active && <Badge tone="violet">Deload</Badge>}
               </div>
-              <div className="font-display text-[36px] leading-tight font-bold">{day.name}</div>
+              <div className="font-display text-[38px] leading-tight font-bold">{day.name}</div>
               <div className="text-dim text-[14px] mt-1">
                 {day.exercises.length} exercises · {day.exercises.reduce((a, e) => a + (dl.active ? Math.ceil(e.sets / 2) : e.sets), 0)} sets
               </div>

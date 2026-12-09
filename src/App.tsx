@@ -23,6 +23,18 @@ import { ToastHost, cx } from './ui/kit'
 
 type Tab = 'workout' | 'diet' | 'progress' | 'community' | 'me' | 'gym' | 'clients' | 'page'
 
+/** Each tab has its own accent colour (buttons, rings, glows, nav), like the intro tour. */
+const ACCENT: Record<Tab, string> = {
+  workout: '#5ee7ff',
+  diet: '#a78bfa',
+  progress: '#ffb547',
+  community: '#c8ff3e',
+  gym: '#c8ff3e',
+  page: '#5ee7ff',
+  clients: '#5ee7ff',
+  me: '#ff7ab6',
+}
+
 const TABS_FOR: Record<'lifter' | 'trainer' | 'owner', Tab[]> = {
   lifter: ['workout', 'diet', 'progress', 'community', 'me'],
   trainer: ['clients', 'community', 'me'],
@@ -87,6 +99,7 @@ export default function App() {
   const role = profile.role ?? 'lifter'
   const allowed = TABS_FOR[role]
   const view: Tab = allowed.includes(tab) ? tab : allowed[0]
+  document.documentElement.style.setProperty('--accent', ACCENT[view])
   const nav = (t: Tab) => setTab(t)
 
   return (
@@ -118,11 +131,11 @@ export default function App() {
           {role === 'owner' && <NavBtn active={view === 'page'} onClick={() => nav('page')} label="Gym page" icon={<IconStorefront />} />}
           {role !== 'owner' && <NavBtn active={view === 'community'} onClick={() => nav('community')} label="Gym" dot={notesDot && view !== 'community'} icon={<IconPeople />} />}
           <button onClick={() => setTab('me')} className="relative flex-1 flex flex-col items-center justify-center gap-1 h-[68px]" aria-label="Profile">
-            {view === 'me' && <span className="absolute top-0 w-10 h-0.5 rounded-full bg-acid shadow-[0_0_12px_2px_rgb(200_255_62/0.6)]" />}
+            {view === 'me' && <span className="absolute top-0 w-10 h-0.5 rounded-full bg-accent shadow-[0_0_14px_2px_var(--accent)]" />}
             {cloud.user?.photo ? (
-              <img src={cloud.user.photo} alt="" referrerPolicy="no-referrer" className={cx('w-6 h-6 rounded-full border-2', view === 'me' ? 'border-acid' : 'border-transparent opacity-70')} />
+              <img src={cloud.user.photo} alt="" referrerPolicy="no-referrer" className={cx('w-6 h-6 rounded-full border-2', view === 'me' ? 'border-[var(--accent)]' : 'border-transparent opacity-70')} />
             ) : (
-              <span className={cx('w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold border-2', view === 'me' ? 'border-acid text-acid' : 'border-line text-dim')}>{(profile.name || 'Me').slice(0, 1).toUpperCase()}</span>
+              <span className={cx('w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold border-2', view === 'me' ? 'border-[var(--accent)] text-accent' : 'border-line text-dim')}>{(profile.name || 'Me').slice(0, 1).toUpperCase()}</span>
             )}
             <span className={cx('text-[11px] font-semibold', view === 'me' ? 'text-white' : 'text-faint')}>Me</span>
           </button>
@@ -134,13 +147,14 @@ export default function App() {
 
 function NavBtn({ active, onClick, label, icon, dot }: { active: boolean; onClick: () => void; label: string; icon: React.ReactNode; dot?: boolean }) {
   return (
-    <button onClick={onClick} className={cx('relative flex-1 flex flex-col items-center justify-center gap-1 h-[68px] transition', active ? 'text-acid' : 'text-faint')}>
-      {active && <span className="absolute top-0 w-10 h-0.5 rounded-full bg-acid shadow-[0_0_12px_2px_rgb(200_255_62/0.6)]" />}
+    <button onClick={onClick} className={cx('relative flex-1 flex flex-col items-center justify-center gap-1 h-[68px] transition-colors', active ? 'text-accent' : 'text-faint')}>
+      {active && <span className="absolute top-0 w-10 h-0.5 rounded-full bg-accent shadow-[0_0_14px_2px_var(--accent)]" />}
+      {active && <span className="absolute inset-x-3 top-1 bottom-1 rounded-2xl opacity-60" style={{ background: 'radial-gradient(60% 70% at 50% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 70%)' }} />}
       <span className="relative">
         {icon}
-        {dot && <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-acid animate-pulse" />}
+        {dot && <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-accent animate-pulse" />}
       </span>
-      <span className={cx('text-[11px] font-semibold', active ? 'text-white' : '')}>{label}</span>
+      <span className={cx('relative text-[11px] font-semibold', active ? 'text-white' : '')}>{label}</span>
     </button>
   )
 }

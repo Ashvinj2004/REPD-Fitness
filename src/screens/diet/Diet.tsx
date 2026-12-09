@@ -54,7 +54,7 @@ export function Diet({ profile, program, workouts }: { profile: Profile; program
       title="Diet"
       right={<Badge tone={isTraining ? 'acid' : 'cyan'}>{isTraining ? 'Training day' : 'Rest day'}</Badge>}
     >
-      <Card className="!p-5">
+      <Card className="!p-5" hero>
         <div className="flex items-center gap-5">
           <Ring value={sum.kcal} max={tgt.kcal} size={140}>
             <div className="num text-[30px] font-bold leading-none">{Math.abs(left).toLocaleString()}</div>
