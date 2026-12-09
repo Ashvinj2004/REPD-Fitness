@@ -20,7 +20,7 @@ export function Diet({ profile, program, workouts }: { profile: Profile; program
   const [date, setDate] = useState(today)
   const scans = useScans()
   const isToday = date === today
-  const dt = useDayType(program, workouts, today)
+  const dt = useDayType(program, workouts, today, profile.cycleStart)
   const trainedOnDate = workouts.some((w) => w.kind === 'workout' && w.date === date)
   const isTraining = isToday ? dt.isTraining : trainedOnDate
   const t = useTargets(profile, program, scans, isTraining)

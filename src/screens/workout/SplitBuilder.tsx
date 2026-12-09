@@ -1,6 +1,7 @@
 import type { Experience, Goal } from '../../lib/db'
 import { FOCUS, generateCustom, weeklySetsByMuscle, type CustomDay, type Focus } from '../../lib/programs'
 import { Button, cx } from '../../ui/kit'
+import { WEEKDAYS } from '../../lib/training'
 
 const PRESETS: { label: string; days: Focus[] }[] = [
   { label: 'Full body ×3', days: ['full', 'rest', 'full', 'rest', 'full', 'rest', 'rest'] },
@@ -31,7 +32,7 @@ export function SplitBuilder({ value, onChange, goal, experience }: { value: Cus
       <div className="space-y-2">
         {value.map((d, i) => (
           <div key={i} className={cx('flex items-center gap-2 rounded-2xl border p-2 pl-3', d.focus === 'rest' ? 'border-line bg-surface/50' : 'border-line bg-surface')}>
-            <span className="text-[11px] font-bold text-faint w-9 shrink-0">DAY {i + 1}</span>
+            <span className="text-[11px] font-bold text-faint w-9 shrink-0 uppercase">{value.length === 7 ? WEEKDAYS[i].slice(0, 3) : `Day ${i + 1}`}</span>
             <select value={d.focus} onChange={(e) => set(i, { focus: e.target.value as Focus })} className="h-11 rounded-xl bg-surface-2 border border-line px-2 text-[15px] min-w-0 flex-1" aria-label={`Day ${i + 1} focus`}>
               {ORDER.map((f) => (
                 <option key={f} value={f}>
@@ -54,7 +55,7 @@ export function SplitBuilder({ value, onChange, goal, experience }: { value: Cus
 
       <div className="rounded-2xl bg-surface-2/60 border border-line p-3">
         <div className="text-[12px] text-dim">
-          {training} training day{training === 1 ? '' : 's'} in a {value.length}-day cycle · hard sets per muscle per week (aim for ~10–20):
+          {training} training day{training === 1 ? '' : 's'} in a {value.length}-day cycle{value.length === 7 ? ' (day 1 = Monday)' : ', repeating along the calendar from Monday'} · hard sets per muscle per week (aim for ~10–20):
         </div>
         <div className="flex flex-wrap gap-1.5 mt-2">
           {main.map(([m, n]) => (

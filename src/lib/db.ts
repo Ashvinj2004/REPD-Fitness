@@ -192,6 +192,8 @@ export interface Cardio extends Synced {
   intensity: Intensity
   minutes: number
   distanceKm?: number | null
+  /** treadmill incline, % */
+  inclinePct?: number | null
   /** calories shown by the machine / watch / health app — used instead of the estimate */
   kcal?: number | null
   /** steps during this session (from phone / watch / machine) */

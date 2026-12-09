@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { unzipSync, strFromU8 } from 'fflate'
 import type { ExerciseDef, Profile, Program, Workout } from '../lib/db'
 import { computeTargets, mifflinRMR, waterTarget, coach } from '../lib/nutrition'
-import { e1rm, estimateStart, nextDayIndex, suggest, computeProgressed } from '../lib/training'
+import { dayIndexForDate, e1rm, nextDayIndex, suggest, computeProgressed, weekdayIndex } from '../lib/training'
 import { generateCustom, generateProgram, trainingDaysPerWeek, weeklySetsByMuscle } from '../lib/programs'
 import { parseReps, parseRest, rowsToDays } from '../lib/planImport'
 import { parseScanText } from '../lib/media'
@@ -65,34 +65,38 @@ describe('double progression', () => {
   })
 })
 
-describe('starting weights for new users', () => {
-  const ex = (name: string, repMin = 8, repMax: number | null = 10): ExerciseDef => ({ id: name, name, sets: 3, repMin, repMax, restSec: 120, notes: '', startWeight: null, compound: true })
-  it('estimates conservative free-weight loads from bodyweight', () => {
-    const w = estimateStart(ex('Bench press'), profile)! // 80 kg intermediate man, 8–10 reps
-    expect(w).toBeGreaterThanOrEqual(35)
-    expect(w).toBeLessThanOrEqual(45)
-    expect(w % 2.5).toBe(0)
-  })
-  it('scales down for beginners and women, never below an empty bar', () => {
-    const man = estimateStart(ex('Squat'), profile)!
-    expect(estimateStart(ex('Squat'), { ...profile, experience: 'beginner' })!).toBeLessThan(man)
-    expect(estimateStart(ex('Bench press'), { ...profile, sex: 'female', weightKg: 55, experience: 'beginner' })).toBe(20)
-  })
-  it('leaves machines and cables blank (stack numbers differ)', () => {
-    expect(estimateStart(ex('Lat pulldown'), profile)).toBeNull()
-    expect(estimateStart(ex('Leg press'), profile)).toBeNull()
-  })
-  it('uses the estimate on first sight, flagged as such', () => {
+describe('first sessions', () => {
+  const ex = (name: string, startWeight: number | null = null): ExerciseDef => ({ id: name, name, sets: 3, repMin: 8, repMax: 10, restSec: 120, notes: '', startWeight, compound: true })
+  it('never invents a starting weight — the lifter enters their own', () => {
     const s = suggest(ex('Squat'), [], profile, false)
     expect(s.firstTime).toBe(true)
-    expect(s.estimated).toBe(true)
-    expect(s.weight).toBe(estimateStart(ex('Squat'), profile))
+    expect(s.weight).toBeNull()
+    expect(s.reps).toEqual([8, 8, 8])
+  })
+  it('uses a starting weight the user put in their own plan', () => {
+    expect(suggest(ex('Squat', 60), [], profile, false).weight).toBe(60)
   })
   it('suggests ~10% lighter after missing the bottom of the range on every set', () => {
     const s = suggest(bench, [W('2026-01-01', 'd', [{ e: bench, sets: [[60, 4], [60, 3], [60, 3], [60, 3]] }])], profile, false)
     expect(s.lowerWeight).toBe(true)
     expect(s.weight).toBe(52.5)
-    expect(s.reps).toEqual([5, 5, 5, 5])
+  })
+})
+
+describe('calendar schedule (day 1 = Monday)', () => {
+  const days = ['Push A', 'Pull A', 'Legs A', 'Push B', 'Pull B', 'Legs B', 'Rest'].map((n, i) => ({ id: n, name: n, rest: i === 6, exercises: [] }))
+  const program: Program = { id: 'me', updatedAt: 0, split: 'ppl', name: '', source: 'auto', days }
+  it('maps a 7-day plan straight onto weekdays', () => {
+    // 2026-12-07 is a Monday; plan started mid-week on Tuesday 2026-12-08
+    expect(dayIndexForDate(program, '2026-12-08', '2026-12-07')).toBe(0)
+    expect(dayIndexForDate(program, '2026-12-08', '2026-12-09')).toBe(2) // Wednesday = Legs A
+    expect(dayIndexForDate(program, '2026-12-08', '2026-12-13')).toBe(6) // Sunday = Rest
+    expect(dayIndexForDate(program, '2026-12-08', '2027-01-04')).toBe(0) // a later Monday
+    expect(weekdayIndex('2026-12-13')).toBe(6)
+  })
+  it('repeats shorter plans along the calendar', () => {
+    const five = { ...program, days: days.slice(0, 5) }
+    expect([0, 1, 2, 3, 4, 5, 6].map((i) => dayIndexForDate(five, '2026-12-07', `2026-12-${String(7 + i).padStart(2, '0')}`))).toEqual([0, 1, 2, 3, 4, 0, 1])
   })
 })
 
@@ -227,6 +231,10 @@ describe('import & parsing', () => {
     const text = readFileSync(new URL('./activex-bca-ocr.txt', import.meta.url), 'utf8')
     // Real report layout, fictional numbers
     expect(parseScanText(text)).toEqual({ weightKg: 84.1, fatMassKg: 15.3, smmKg: 37.9, bodyFatPct: 18.2, visceral: 5, bmr: 1802, date: '2026-12-07' })
+  })
+  it('never takes "Recommended Target Weight" as body weight, even when it comes first', () => {
+    const t = 'Recommended Target Weight 65.1kg\nWeight Control -7.7kg\nWeight 79.2 (55.3 - 74.9) 100.00\nFat Mass 18.45 (7.8 - 15.6)'
+    expect(parseScanText(t).weightKg).toBe(79.2)
   })
   it('rejects a body-fat % label match that disagrees with fat mass ÷ weight', () => {
     expect(parseScanText('Weight 80.0 kg\nFat Mass 16.0 kg\nBody Fat Rate\n34.4').bodyFatPct).toBe(20)

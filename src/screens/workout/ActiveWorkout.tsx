@@ -140,8 +140,7 @@ export function ActiveWorkout({ draft: initial, profile, history, onMinimize }: 
               </div>
               {meta?.firstTime && (
                 <div className="mt-2 rounded-2xl bg-cyan/[0.06] border border-cyan/20 px-3 py-2 text-[12px] text-[#bdeffa]">
-                  <b>First time?</b> Do 1–2 light warm-up sets, then pick a weight where you’d have 2–3 reps left at the top of the range.{' '}
-                  {meta.estimated ? 'The weight shown is a rough, on-the-light-side guess from your bodyweight — change it freely.' : meta.bodyweight ? '' : 'Machines differ, so find your own number.'} REPD adjusts it next session from your reps.
+                  <b>First time?</b> Do 1–2 light warm-up sets, then pick a weight where you’d have 2–3 reps left at the top of the rep range. Enter what you lift; next session REPD suggests more or less weight from your reps.
                 </div>
               )}
               {meta?.lowerWeight && <div className="mt-2 text-[12px] text-warn">You missed the bottom of the rep range on every set last time, so this is about 10% lighter. Build back up from here.</div>}

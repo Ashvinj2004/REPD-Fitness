@@ -2,7 +2,7 @@ import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app'
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, CustomProvider } from 'firebase/app-check'
 import { getAuth, initializeAuth, indexedDBLocalPersistence, GoogleAuthProvider, signInWithCredential, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut as fbSignOut, type Auth, type User } from 'firebase/auth'
 import { Capacitor } from '@capacitor/core'
-import { getFirestore, initializeFirestore, memoryLocalCache, doc, setDoc, collection, getDocs, query, where, type Firestore } from 'firebase/firestore'
+import { getFirestore, initializeFirestore, memoryLocalCache, addDoc, serverTimestamp, doc, setDoc, collection, getDocs, query, where, type Firestore } from 'firebase/firestore'
 import { useSyncExternalStore } from 'react'
 import { db, kvGet, kvSet, setPusher, SYNCED_TABLES, type Synced, type SyncedTable } from './db'
 
@@ -255,4 +255,23 @@ async function nativeGoogleSignIn() {
     set({ error: friendlyMsg })
     throw new Error(friendlyMsg)
   }
+}
+
+export type FeedbackKind = 'bug' | 'idea' | 'other'
+
+/** Saves a tester's feedback to Firestore `feedback/{auto}` (readable only from the Firebase console). */
+export async function sendFeedback(kind: FeedbackKind, message: string, includeDevice: boolean): Promise<void> {
+  if (!fs || !st.user) throw new Error('Sign in to send feedback.')
+  const text = message.trim().slice(0, 3000)
+  if (!text) throw new Error('Write a message first.')
+  await addDoc(collection(fs, 'feedback'), {
+    uid: st.user.uid,
+    email: st.user.email,
+    kind,
+    message: text,
+    appVersion: __APP_VERSION__,
+    platform: Capacitor.getPlatform(),
+    device: includeDevice ? { userAgent: navigator.userAgent.slice(0, 300), screen: `${screen.width}x${screen.height}@${devicePixelRatio}`, language: navigator.language } : null,
+    createdAt: serverTimestamp(),
+  })
 }

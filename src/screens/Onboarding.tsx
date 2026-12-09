@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Activity, DayDef, Experience, Goal, Profile, Program, Scan, Sex, Split } from '../lib/db'
-import { save, patchDaily } from '../lib/db'
+import { save } from '../lib/db'
 import { ymd } from '../lib/dates'
 import { ACTIVITY, GOALS, computeTargets, creatineDose, waterTarget } from '../lib/nutrition'
 import { SPLITS, blankProgram, generateCustom, generateProgram, trainingDaysPerWeek, type CustomDay } from '../lib/programs'
@@ -75,7 +75,7 @@ export function Onboarding() {
     try {
       const today = ymd()
       if (scan) await save<Scan>('scans', { ...scan })
-      await patchDaily(today, { weightKg: p.weightKg })
+      // No automatic weigh-in: the morning weight log only ever holds what the user enters.
       await save<Program>('program', { id: 'me', split: imported ? 'custom' : (split ?? 'custom'), name: imported ? 'My imported plan' : split && split !== 'custom' ? SPLITS[split].label : 'My split', source: imported ? 'import' : mode === 'auto' ? 'auto' : 'user', days })
       await save<Profile>('profile', { ...p, onboarded: true, cycleStart: today, creatineStart: p.creatine ? today : undefined })
     } finally {

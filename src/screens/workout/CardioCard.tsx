@@ -4,7 +4,7 @@ import { Capacitor } from '@capacitor/core'
 import { connectHealth, healthAvailable, isHealthConnected, isNative, sessionTotals, stepsToday } from '../../lib/health'
 import type { Cardio, CardioType, Intensity, Profile } from '../../lib/db'
 import { alive, db, getDaily, patchDaily, remove, save } from '../../lib/db'
-import { CARDIO_TYPES, INTENSITY, cardioGoal, cardioKcal, dayCardio, entryKcal, elapsedMs, fmtStopwatch, stopwatch, useCardioSession, useTick, type CardioSession } from '../../lib/cardio'
+import { CARDIO_TYPES, INTENSITY, cardioGoal, dayCardio, entryKcal, estimateCardioKcal, elapsedMs, fmtStopwatch, stopwatch, useCardioSession, useTick, type CardioSession } from '../../lib/cardio'
 import { Badge, Bar, Button, Card, Chip, Field, NumInput, SectionTitle, Segmented, Sheet, cx, toast } from '../../ui/kit'
 
 interface DraftLog {
@@ -12,6 +12,7 @@ interface DraftLog {
   intensity: Intensity
   minutes: number | null
   distanceKm: number | null
+  inclinePct?: number | null
   startedAt: number | null
   kcal: number | null
   steps: number | null
@@ -145,7 +146,7 @@ export function CardioCard({ profile, today }: { profile: Profile; today: string
           weightKg={profile.weightKg}
           onClose={() => setLog(null)}
           onSave={async (x) => {
-            await save<Cardio>('cardio', { date: today, type: x.type, intensity: x.intensity, minutes: x.minutes!, distanceKm: x.distanceKm, startedAt: x.startedAt, kcal: x.kcal, steps: x.steps, source: x.kcal != null ? (x.source === 'health' ? 'health' : 'machine') : 'estimate' })
+            await save<Cardio>('cardio', { date: today, type: x.type, intensity: x.intensity, minutes: x.minutes!, distanceKm: x.distanceKm, inclinePct: x.inclinePct ?? null, startedAt: x.startedAt, kcal: x.kcal, steps: x.steps, source: x.kcal != null ? (x.source === 'health' ? 'health' : 'machine') : 'estimate' })
             if (x.startedAt) await stopwatch.clear()
             setLog(null)
             toast(`${CARDIO_TYPES[x.type].label} logged · ${x.minutes} min ✓`)
@@ -206,7 +207,10 @@ function Stopwatch({ session, onFinish }: { session: CardioSession; onFinish: ()
 function LogSheet({ draft, weightKg, onClose, onSave }: { draft: DraftLog; weightKg: number; onClose: () => void; onSave: (d: DraftLog) => void }) {
   const [x, setX] = useState(draft)
   const up = (c: Partial<DraftLog>) => setX((v) => ({ ...v, ...c }))
-  const kcal = x.minutes ? cardioKcal(x.type, x.intensity, x.minutes, weightKg) : 0
+  const est = x.minutes ? estimateCardioKcal({ type: x.type, intensity: x.intensity, minutes: x.minutes, distanceKm: x.distanceKm, inclinePct: x.inclinePct }, weightKg) : { kcal: 0, method: '' }
+  const kcal = est.kcal
+  const distanceHelps = x.type === 'walk' || x.type === 'incline' || x.type === 'run' || x.type === 'cycle' || x.type === 'swim'
+  const usedDistance = /equation|km\/h|\/100 m/.test(est.method)
   return (
     <Sheet open onClose={onClose} title={draft.startedAt ? 'Save cardio' : 'Log cardio'}>
       <div className="space-y-4">
@@ -224,10 +228,15 @@ function LogSheet({ draft, weightKg, onClose, onSave }: { draft: DraftLog; weigh
           <Field label="Duration">
             <NumInput value={x.minutes} onChange={(v) => up({ minutes: v == null ? null : Math.round(v) })} suffix="min" />
           </Field>
-          <Field label="Distance (optional)">
+          <Field label={distanceHelps ? 'Distance' : 'Distance (optional)'} hint={distanceHelps ? 'Makes calories much more accurate' : undefined}>
             <NumInput value={x.distanceKm} onChange={(v) => up({ distanceKm: v })} suffix="km" />
           </Field>
         </div>
+        {(x.type === 'walk' || x.type === 'incline' || x.type === 'run') && (
+          <Field label="Treadmill incline (optional)" hint="Leave empty for flat ground">
+            <NumInput value={x.inclinePct ?? null} onChange={(v) => up({ inclinePct: v })} suffix="%" />
+          </Field>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <Field label={x.source === 'health' ? 'Calories (from health app)' : 'Calories shown (optional)'} hint={x.source === 'health' ? 'Recorded by your phone / watch' : 'From the machine or your watch'}>
             <NumInput value={x.kcal} onChange={(v) => up({ kcal: v == null ? null : Math.round(v) })} suffix="kcal" placeholder={kcal ? `≈ ${kcal}` : ''} />
@@ -237,7 +246,7 @@ function LogSheet({ draft, weightKg, onClose, onSave }: { draft: DraftLog; weigh
           </Field>
         </div>
         <p className="text-[12px] text-faint">
-          {x.kcal != null ? 'Using the calories you entered. ' : kcal > 0 ? `Estimate: ≈ ${kcal} kcal from the activity’s MET value × your weight × time — machines and watches are usually closer for you. ` : ''}
+          {x.kcal != null ? 'Using the calories you entered. ' : kcal > 0 ? `Estimate: ≈ ${kcal} kcal — ${est.method}, at your ${weightKg} kg.${!usedDistance && distanceHelps ? ' Add the distance for a more accurate number.' : ''} ` : ''}
           Daily movement is already in your calorie targets, so don’t eat these back.
         </p>
         <Button variant="primary" size="lg" block disabled={!x.minutes || x.minutes <= 0} onClick={() => onSave(x)}>

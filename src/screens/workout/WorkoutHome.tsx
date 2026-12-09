@@ -1,12 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ExerciseDef, ExLog, Profile, Program, Workout } from '../../lib/db'
-import { kvGet, kvSet, patch, save } from '../../lib/db'
+import { kvGet, kvSet, patch } from '../../lib/db'
 import { addDays, daysBetween, fmtDate, weekStart } from '../../lib/dates'
 import { repLabel, restLabel } from '../../lib/programs'
-import { deloadDue, nextDayIndex, suggest } from '../../lib/training'
+import { WEEKDAYS, dayIndexForDate, deloadDue, suggest, weekdayIndex } from '../../lib/training'
 import { useScans, useToday } from '../../lib/hooks'
-import { Badge, Button, Card, Chip, Screen, SectionTitle, cx, toast } from '../../ui/kit'
+import { Badge, Button, Card, Chip, Screen, SectionTitle, cx } from '../../ui/kit'
 import { ActiveWorkout, type Draft } from './ActiveWorkout'
 import { ProgramEditor } from './ProgramEditor'
 import { CardioCard } from './CardioCard'
@@ -15,13 +15,23 @@ export function WorkoutHome({ profile, program, workouts }: { profile: Profile; 
   const today = useToday()
   const scans = useScans()
   const draft = useLiveQuery(() => kvGet<Draft>('activeWorkout'), [], undefined)
-  const [picked, setPicked] = useState<number | null>(null)
+  const [picked, setPicked] = useState<string | null>(null) // a date this week; null = today
   const [editing, setEditing] = useState(false)
   const [open, setOpen] = useState(true)
 
-  const due = nextDayIndex(program, workouts, today)
-  const idx = picked ?? due
+  // Plan days follow the calendar: day 1 = Monday. The tab always opens on today's workout.
+  const ws0 = weekStart(today)
+  const selDate = picked ?? today
+  const isToday = selDate === today
+  const idx = dayIndexForDate(program, profile.cycleStart, selDate)
   const day = program.days[idx]
+  const selWeekday = WEEKDAYS[weekdayIndex(selDate)]
+  const chips = useRef<HTMLDivElement>(null)
+  // Keep today's (or the picked) weekday chip in view.
+  useEffect(() => {
+    const el = chips.current?.children[weekdayIndex(selDate)] as HTMLElement | undefined
+    el?.scrollIntoView({ inline: 'center', block: 'nearest' })
+  }, [selDate, open])
   const dl = deloadDue(profile, today)
   const lastScan = scans[scans.length - 1]
   const rescanDue = lastScan ? daysBetween(lastScan.date, today) >= profile.rescanEveryWeeks * 7 : daysBetween(profile.cycleStart, today) >= 14
@@ -58,12 +68,6 @@ export function WorkoutHome({ profile, program, workouts }: { profile: Profile; 
   function suggestMeta(ex: ExerciseDef) {
     const s = suggest(ex, workouts, profile, dl.active)
     return { addWeight: s.addWeight, lowerWeight: s.lowerWeight, firstTime: s.firstTime, estimated: s.estimated, bodyweight: !!ex.bodyweight, last: s.lastSummary, notes: ex.notes }
-  }
-
-  async function logRest() {
-    await save<Workout>('workouts', { kind: 'rest', dayId: day.id, dayIndex: idx, dayName: day.name, date: today, startedAt: Date.now(), finishedAt: Date.now(), deload: false, exercises: [], progressed: [] })
-    setPicked(null)
-    toast('Rest day logged. Recover well 🧘')
   }
 
   return (
@@ -108,33 +112,32 @@ export function WorkoutHome({ profile, program, workouts }: { profile: Profile; 
       )}
       {rescanDue && <Banner tone="cyan" title="Time for a rescan" text={lastScan ? `Last body scan was ${fmtDate(lastScan.date)}. Rescan on a rest day or before training, same time of day.` : 'Add a body-composition scan in Progress to sharpen your calorie targets.'} />}
 
-      <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 py-1">
-        {program.days.map((d, i) => (
-          <Chip key={d.id} active={i === idx} onClick={() => setPicked(i === due ? null : i)}>
-            {i === due && <span className="w-1.5 h-1.5 rounded-full bg-acid mr-1.5 inline-block align-middle" />}
-            {d.name}
-          </Chip>
-        ))}
+      <div ref={chips} className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 py-1">
+        {WEEKDAYS.map((wd, i) => {
+          const date = addDays(ws0, i)
+          const d = program.days[dayIndexForDate(program, profile.cycleStart, date)]
+          return (
+            <Chip key={wd} active={date === selDate} onClick={() => setPicked(date === today ? null : date)}>
+              {date === today && <span className="w-1.5 h-1.5 rounded-full bg-acid mr-1.5 inline-block align-middle" />}
+              <span className="font-semibold">{wd.slice(0, 3)}</span>
+              <span className="opacity-70"> · {d?.rest ? 'Rest' : d?.name}</span>
+            </Chip>
+          )
+        })}
       </div>
 
       {day ? (
         day.rest ? (
           <Card className="!p-6">
-            <div className="text-[11px] font-semibold tracking-[0.14em] uppercase text-cyan">{idx === due ? 'Up next' : 'Selected'}</div>
+            <div className="text-[11px] font-semibold tracking-[0.14em] uppercase text-cyan">{isToday ? `Today · ${selWeekday}` : selWeekday}</div>
             <div className="font-display text-[36px] font-bold mt-1">Rest day 🧘</div>
             <p className="text-dim mt-2 text-[15px]">Recovery is where you grow. Get your easy cardio or steps in below, sleep 7–9 h, hit your protein.</p>
-            <div className="mt-5">
-              <Button block onClick={logRest}>
-                Mark rest day done
-              </Button>
-              <p className="text-faint text-[12px] mt-2 text-center">Rest days also pass on their own after the day ends.</p>
-            </div>
           </Card>
         ) : (
-          <Card className="!p-0 overflow-hidden" glow={idx === due}>
+          <Card className="!p-0 overflow-hidden" glow={isToday}>
             <div className="p-5 pb-4">
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-semibold tracking-[0.14em] uppercase text-acid">{idx === due ? 'Up next' : 'Selected'}</span>
+                <span className={cx('text-[11px] font-semibold tracking-[0.14em] uppercase', isToday ? 'text-acid' : 'text-dim')}>{isToday ? `Today · ${selWeekday}` : selWeekday}</span>
                 {dl.active && <Badge tone="violet">Deload</Badge>}
               </div>
               <div className="font-display text-[36px] leading-tight font-bold">{day.name}</div>

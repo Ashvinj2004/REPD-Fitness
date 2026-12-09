@@ -51,7 +51,7 @@ export function BodyTab({ profile }: { profile: Profile }) {
           </div>
         ) : (
           <div className="flex gap-2 mt-2">
-            <NumInput value={w} onChange={setW} placeholder={weights.length ? String(weights[weights.length - 1].kg) : 'kg'} suffix="kg" className="flex-1" />
+            <NumInput value={w} onChange={setW} placeholder="Today’s weight" suffix="kg" className="flex-1" />
             <Button variant="primary" className="!h-13" onClick={logWeight} disabled={!w}>
               Log
             </Button>

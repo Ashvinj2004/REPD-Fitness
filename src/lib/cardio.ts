@@ -34,8 +34,57 @@ export function cardioKcal(type: CardioType, intensity: Intensity, minutes: numb
   return Math.round(CARDIO_TYPES[type].met[intensity] * weightKg * (minutes / 60))
 }
 
-/** Prefer the machine / watch / health-app number; otherwise estimate with METs. */
-export const entryKcal = (c: Cardio, weightKg: number) => c.kcal ?? cardioKcal(c.type, c.intensity, c.minutes, weightKg)
+export interface KcalEstimate {
+  kcal: number
+  /** how it was worked out, shown to the user */
+  method: string
+}
+
+/**
+ * Best available calorie estimate (gross kcal, includes resting burn during the session):
+ *  - Walk / incline walk / run with distance: ACSM metabolic equations from speed and grade
+ *      walking  VO2 = 0.1·S + 1.8·S·G + 3.5    running  VO2 = 0.2·S + 0.9·S·G + 3.5   (S m/min, G grade, ml/kg/min)
+ *      kcal ≈ VO2 (L/min) × 5 kcal/L × minutes
+ *  - Bike with distance: speed-based METs (Compendium of Physical Activities)
+ *  - Swim with distance: pace-based METs (Compendium)
+ *  - Everything else, or no distance: activity MET × intensity
+ */
+export function estimateCardioKcal(c: { type: CardioType; intensity: Intensity; minutes: number; distanceKm?: number | null; inclinePct?: number | null }, weightKg: number): KcalEstimate {
+  const min = c.minutes
+  if (!min || min <= 0 || !weightKg) return { kcal: 0, method: '' }
+  const km = c.distanceKm && c.distanceKm > 0 ? c.distanceKm : null
+  const fromMet = (met: number, method: string) => ({ kcal: Math.round(met * weightKg * (min / 60)), method })
+  if (km) {
+    const mPerMin = (km * 1000) / min
+    const kmh = (km / min) * 60
+    const grade = Math.max(0, Math.min(40, c.inclinePct ?? (c.type === 'incline' ? 0 : 0))) / 100
+    if (c.type === 'walk' || c.type === 'incline' || c.type === 'run') {
+      // Plausibility: walking 2–9 km/h, running 5–25 km/h; outside that the distance is probably mistyped.
+      const ok = c.type === 'run' ? kmh >= 5 && kmh <= 25 : kmh >= 2 && kmh <= 9
+      if (ok) {
+        const vo2 = c.type === 'run' ? 0.2 * mPerMin + 0.9 * mPerMin * grade + 3.5 : 0.1 * mPerMin + 1.8 * mPerMin * grade + 3.5
+        return { kcal: Math.round(((vo2 * weightKg) / 1000) * 5 * min), method: `ACSM ${c.type === 'run' ? 'running' : 'walking'} equation · ${kmh.toFixed(1)} km/h${grade ? ` · ${Math.round(grade * 100)}% incline` : ''}` }
+      }
+    }
+    if (c.type === 'cycle' && kmh >= 5 && kmh <= 50) {
+      const met = kmh < 16 ? 4.0 : kmh < 19.3 ? 6.8 : kmh < 22.5 ? 8.0 : kmh < 25.7 ? 10.0 : kmh < 30.6 ? 12.0 : 15.8
+      return fromMet(met, `cycling at ${kmh.toFixed(1)} km/h (${met} MET)`)
+    }
+    if (c.type === 'swim') {
+      const per100 = min / (km * 10) // minutes per 100 m
+      if (per100 >= 1 && per100 <= 6) {
+        const met = per100 < 1.75 ? 10.0 : per100 < 2.5 ? 8.3 : 5.8
+        const mm = Math.floor(per100)
+        return fromMet(met, `swimming at ${mm}:${String(Math.round((per100 - mm) * 60)).padStart(2, '0')}/100 m (${met} MET)`)
+      }
+    }
+  }
+  const met = CARDIO_TYPES[c.type].met[c.intensity]
+  return fromMet(met, `${CARDIO_TYPES[c.type].label.toLowerCase()}, ${c.intensity} effort (${met} MET)`)
+}
+
+/** Prefer the machine / watch / health-app number; otherwise the best estimate above. */
+export const entryKcal = (c: Cardio, weightKg: number) => c.kcal ?? estimateCardioKcal(c, weightKg).kcal
 
 export const cardioGoal = (p: Profile) => ({ minutes: p.cardioGoalMin ?? 25, steps: p.stepsGoal ?? 8000 })
 

@@ -49,7 +49,7 @@ REPD gives general guidance, not medical advice. Each rule below links to the so
 | Progression | Double progression: top of the range on all sets at one weight → +2.5 kg compound, +1.25 kg small. "Max" sets: add weight once every set passes 10 reps | From the original spreadsheet rules. |
 | Effort | Stop 1–2 reps short of failure. Only the last isolation set goes to failure | From the spreadsheet rules, shown in exercise notes. |
 | Deload | Every 6–8 weeks (default 7): same exercises, about half the sets | From the spreadsheet rules. |
-| Starting weights | Free-weight lifts: conservative bodyweight × lift ratio, scaled for sex, experience, age and the rep target (Epley). Machines: none, because stack numbers differ between machines | A heuristic, deliberately light. Self-corrects: all sets at the top of the range → +weight, all sets below the bottom → about 10% lighter. |
+| Starting weights | None suggested: the lifter enters their own on the first session | Starting loads vary too much between people and equipment to guess safely. The rep rules self-correct after the first session: all sets at the top of the range → +weight, all sets below the bottom → about 10% lighter. |
 | Estimated 1RM | Epley: w × (1 + reps/30) | Most accurate under about 10 reps. |
 
 ## Known limits

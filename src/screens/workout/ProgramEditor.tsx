@@ -5,6 +5,7 @@ import { uid } from '../../lib/dates'
 import { GOALS } from '../../lib/nutrition'
 import { LIBRARY, SPLITS, generateCustom, generateProgram, newExercise, repLabel, restLabel, type CustomDay } from '../../lib/programs'
 import { SplitBuilder } from './SplitBuilder'
+import { WEEKDAYS } from '../../lib/training'
 import { importPlanFile } from '../../lib/planImport'
 import { Button, Chip, Field, NumInput, Segmented, Sheet, Toggle, cx, inputCls, toast } from '../../ui/kit'
 
@@ -37,6 +38,7 @@ export function ProgramEditor({ program, profile, onClose }: { program: Program;
       <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-5 px-5 pb-3">
         {days.map((d, i) => (
           <Chip key={d.id} active={i === di} onClick={() => setDi(i)}>
+            {days.length === 7 && <span className="font-semibold mr-1">{WEEKDAYS[i].slice(0, 3)} ·</span>}
             {d.name || `Day ${i + 1}`}
           </Chip>
         ))}

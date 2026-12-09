@@ -145,7 +145,9 @@ export function parseScanText(raw: string): ScanFields {
   // label, then up to `gap` non-digit chars on the same line, then the number
   const re = (label: string, gap = 40, num = dec) => new RegExp(label + R`[^\d\n]{0,` + gap + '}' + num, 'i')
 
-  const weightKg = grab([re(R`\bweight\b(?!\s*control)`, 30)], 25, 250)
+  // Body weight only — not "Recommended/Target/Ideal Weight", "Weight Control", "Water Weight",
+  // "Fat-free body weight" etc., which some reports (ActiveX) print near the real value.
+  const weightKg = grab([re(R`(?<!(?:target|recommended|ideal|standard|goal|water|lean|free|body)\s*)\bweight\b(?!\s*(?:control|\(kg\)\s*\())`, 30)], 25, 250)
   const smmKg = grab([re(R`skeletal\s*muscle(?:\s*mass)?`), re(R`\bSMM\b`, 20)], 10, 70)
   const fatMassKg = grab([re(R`(?:body\s*)?fat\s*mass`), re(R`\bBFM\b`, 20)], 1, 150)
   const bmr = grab([re(R`basal\s*metabolic\s*rate`, 30, int4), re(R`\bBMR\b`, 20, int4)], 800, 4000)

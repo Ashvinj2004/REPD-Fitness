@@ -11,5 +11,15 @@ service cloud.firestore {
         && request.resource.data.id == docId
         && request.resource.data.updatedAt is number;
     }
+    // Tester feedback: signed-in users can submit, nobody can read/edit via the app (read it in the Firebase console).
+    match /feedback/{id} {
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.message is string
+        && request.resource.data.message.size() > 0
+        && request.resource.data.message.size() <= 3000
+        && request.resource.data.kind in ['bug', 'idea', 'other'];
+      allow read, update, delete: if false;
+    }
   }
 }

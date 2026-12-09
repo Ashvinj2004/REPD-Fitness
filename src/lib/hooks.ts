@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { db, alive, type Profile, type Program, type Workout, type Scan, type Daily } from './db'
 import { ymd } from './dates'
 import { computeTargets, targetsFor, waterTarget } from './nutrition'
-import { nextDayIndex } from './training'
+import { dayIndexForDate } from './training'
 import { trainingDaysPerWeek } from './programs'
 
 export function useProfile(): Profile | undefined | null {
@@ -39,13 +39,13 @@ export function useToday(): string {
   return d
 }
 
-/** Is today a training day? True if you trained today or the next day due in the rotation is a training day. */
-export function useDayType(program: Program | null | undefined, workouts: Workout[], today: string) {
-  if (!program) return { isTraining: false, trainedToday: false, nextIdx: 0 }
+/** Is today a training day? True if you trained today or today's plan day (calendar-based) isn't a rest day. */
+export function useDayType(program: Program | null | undefined, workouts: Workout[], today: string, cycleStart?: string) {
+  if (!program) return { isTraining: false, trainedToday: false, todayIdx: 0 }
   const trainedToday = workouts.some((w) => w.kind === 'workout' && w.date === today)
-  const nextIdx = nextDayIndex(program, workouts, today)
-  const isTraining = trainedToday || !program.days[nextIdx]?.rest
-  return { isTraining, trainedToday, nextIdx }
+  const todayIdx = dayIndexForDate(program, cycleStart ?? today, today)
+  const isTraining = trainedToday || !program.days[todayIdx]?.rest
+  return { isTraining, trainedToday, todayIdx }
 }
 
 export function useTargets(profile: Profile | null | undefined, program: Program | null | undefined, scans: Scan[], isTraining: boolean) {

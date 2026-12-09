@@ -3,7 +3,7 @@ import type { Activity, Experience, Goal, MacroTargets, Profile, Program, Sex } 
 import { db, patch } from '../lib/db'
 import { fmtDate } from '../lib/dates'
 import { exportJson, importJson } from '../lib/backup'
-import { cloudEnabled, signIn, signOut, syncNow, useCloud } from '../lib/cloud'
+import { cloudEnabled, sendFeedback, signIn, signOut, syncNow, useCloud, type FeedbackKind } from '../lib/cloud'
 import { useScans, useTargets } from '../lib/hooks'
 import { ACTIVITY, GOALS, creatineDose } from '../lib/nutrition'
 import { Button, Card, Field, NumInput, Screen, SectionTitle, Segmented, Sheet, Toggle, cx, toast } from '../ui/kit'
@@ -16,6 +16,7 @@ export function ProfileScreen({ profile: p, program }: { profile: Profile; progr
   const file = useRef<HTMLInputElement>(null)
   const [sources, setSources] = useState(false)
   const [wipe, setWipe] = useState(false)
+  const [feedback, setFeedback] = useState(false)
   const up = (c: Partial<Profile>) => patch<Profile>('profile', 'me', c)
 
   return (
@@ -169,6 +170,15 @@ export function ProfileScreen({ profile: p, program }: { profile: Profile; progr
         <Toggle on={p.vibrate} onChange={(v) => up({ vibrate: v })} label="Vibrate when you tick a set" />
       </Card>
 
+      <SectionTitle>Help us improve</SectionTitle>
+      <Card>
+        <div className="text-[14px] text-dim mb-3">Found a bug or have an idea? Tell us. It goes straight to the REPD team.</div>
+        <Button variant="primary" block onClick={() => setFeedback(true)}>
+          💬 Send feedback
+        </Button>
+      </Card>
+      {feedback && <FeedbackSheet signedIn={!!cloud.user} onClose={() => setFeedback(false)} />}
+
       <SectionTitle>Your data</SectionTitle>
       <Card className="space-y-2">
         <StorageUsed />
@@ -315,5 +325,55 @@ function StorageUsed() {
       <span className="text-dim">Data stored on this phone</span>
       <span className="num font-semibold">{mb < 1 ? `${Math.max(0.1, Math.round(mb * 10) / 10)} MB` : `${Math.round(mb)} MB`}</span>
     </div>
+  )
+}
+
+function FeedbackSheet({ signedIn, onClose }: { signedIn: boolean; onClose: () => void }) {
+  const [kind, setKind] = useState<FeedbackKind>('bug')
+  const [msg, setMsg] = useState('')
+  const [device, setDevice] = useState(true)
+  const [busy, setBusy] = useState(false)
+  return (
+    <Sheet open onClose={onClose} title="Send feedback">
+      {!signedIn ? (
+        <div className="space-y-3">
+          <p className="text-dim text-[14px]">Sign in with Google (above) to send feedback, so we can follow up if needed.</p>
+          <Button block onClick={onClose}>
+            OK
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <Segmented<FeedbackKind> value={kind} onChange={setKind} options={[{ value: 'bug', label: '🐞 Bug' }, { value: 'idea', label: '💡 Idea' }, { value: 'other', label: 'Other' }]} />
+          <textarea
+            value={msg}
+            onChange={(e) => setMsg(e.target.value.slice(0, 3000))}
+            placeholder={kind === 'bug' ? 'What happened, and what did you expect? Which screen were you on?' : kind === 'idea' ? 'What would make REPD better for you?' : 'Tell us anything'}
+            className="w-full min-h-36 rounded-2xl bg-surface-2 border border-line p-3.5 text-[15px] outline-none focus:border-acid/60"
+          />
+          <Toggle on={device} onChange={setDevice} label="Include phone details" hint="Phone model/browser, screen size, app version. Helps us reproduce bugs." />
+          <Button
+            variant="primary"
+            size="lg"
+            block
+            disabled={busy || !msg.trim()}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                await sendFeedback(kind, msg, device)
+                toast('Thanks! Feedback sent 🙌')
+                onClose()
+              } catch (e) {
+                toast(navigator.onLine ? (e as Error).message : 'You’re offline — try again when you’re connected.')
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            {busy ? 'Sending…' : 'Send'}
+          </Button>
+        </div>
+      )}
+    </Sheet>
   )
 }
