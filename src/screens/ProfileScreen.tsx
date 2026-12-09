@@ -8,6 +8,7 @@ import { useScans, useTargets } from '../lib/hooks'
 import { ACTIVITY, GOALS, creatineDose } from '../lib/nutrition'
 import { Button, Card, Field, NumInput, Screen, SectionTitle, Segmented, Sheet, Toggle, cx, toast } from '../ui/kit'
 import { Logo } from './Onboarding'
+import { ROLES } from './RoleSetup'
 
 export function ProfileScreen({ profile: p, program }: { profile: Profile; program: Program }) {
   const cloud = useCloud()
@@ -18,6 +19,7 @@ export function ProfileScreen({ profile: p, program }: { profile: Profile; progr
   const [wipe, setWipe] = useState(false)
   const [feedback, setFeedback] = useState(false)
   const up = (c: Partial<Profile>) => patch<Profile>('profile', 'me', c)
+  const showLifter = (p.role ?? 'lifter') === 'lifter' || p.lifterSetup !== false
 
   return (
     <Screen kicker={p.name ? `Hey ${p.name}` : 'Settings'} title="Profile" right={<Logo small />}>
@@ -55,6 +57,11 @@ export function ProfileScreen({ profile: p, program }: { profile: Profile; progr
         )}
       </Card>
 
+      <SectionTitle>How you use REPD</SectionTitle>
+      <RoleSwitch p={p} />
+
+      {showLifter && (
+        <>
       <SectionTitle>About you</SectionTitle>
       <Card className="space-y-3">
         <Segmented<Sex> value={p.sex} onChange={(v) => up({ sex: v })} options={[{ value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }]} />
@@ -169,6 +176,9 @@ export function ProfileScreen({ profile: p, program }: { profile: Profile; progr
         )}
         <Toggle on={p.vibrate} onChange={(v) => up({ vibrate: v })} label="Vibrate when you tick a set" />
       </Card>
+
+        </>
+      )}
 
       <SectionTitle>Help us improve</SectionTitle>
       <Card>
@@ -375,5 +385,31 @@ function FeedbackSheet({ signedIn, onClose }: { signedIn: boolean; onClose: () =
         </div>
       )}
     </Sheet>
+  )
+}
+
+function RoleSwitch({ p }: { p: Profile }) {
+  const role = p.role ?? 'lifter'
+  return (
+    <Card className="space-y-2">
+      {ROLES.map((r) => (
+        <button
+          key={r.value}
+          onClick={() => {
+            if (r.value === role) return
+            // Trainers/owners who never set up their own training go through the lifter setup first.
+            if (r.value === 'lifter' && p.lifterSetup === false) patch<Profile>('profile', 'me', { role: 'lifter', onboarded: false, staffRole: role === 'lifter' ? undefined : role })
+            else patch<Profile>('profile', 'me', { role: r.value })
+            toast(`Switched to “${r.title}”`)
+          }}
+          className={cx('w-full flex items-center gap-3 px-4 py-3 rounded-2xl border text-left', r.value === role ? 'border-acid bg-acid/10' : 'border-line bg-surface-2')}
+        >
+          <span className="text-[22px]">{r.icon}</span>
+          <span className="flex-1 font-medium">{r.title}</span>
+          {r.value === role && <span className="text-acid">✓</span>}
+        </button>
+      ))}
+      <p className="text-[12px] text-faint px-1">Changes your home screen. Your data stays the same.</p>
+    </Card>
   )
 }

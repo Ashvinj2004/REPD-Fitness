@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { fmtDate } from '../../lib/dates'
 import { GRACE_DAYS, gymBoard, leaveGym, requestRenewal, type GymListing, type GymMember, type MembershipState } from '../../lib/gymhub'
-import { Badge, Bar, Button, Card, cx, toast } from '../../ui/kit'
+import { SHARE_AREAS, myShare, saveShare, stopSharing, type Share, type ShareArea } from '../../lib/coach'
+import { Badge, Bar, Button, Card, Toggle, cx, toast } from '../../ui/kit'
 
 interface Props {
   gymId: string
@@ -117,6 +118,8 @@ export function MyMembership({ gymId, gymName, gym, member, state, myUid, onChan
           ))}
       </Card>
 
+      {member.trainerUid && <TrainerConsent gymId={gym.id} member={member} />}
+
       {board && board.length > 0 && (
         <Card className="!p-0 overflow-hidden">
           <div className="px-4 pt-3 pb-2 flex items-center justify-between">
@@ -185,6 +188,97 @@ export function ExpiredScreen({ gym, member, onChanged }: { gym: GymListing; mem
         Leave gym & browse gyms
       </Button>
       <p className="text-[12px] text-faint">Member features end {GRACE_DAYS} days after your plan’s last day.</p>
+    </Card>
+  )
+}
+
+/** Shown to a member whose gym assigned them a trainer: choose exactly what the trainer can see. */
+export function TrainerConsent({ gymId, member }: { gymId: string; member: GymMember }) {
+  const [share, setShare] = useState<Share | null | undefined>(undefined)
+  const [editing, setEditing] = useState(false)
+  const [areas, setAreas] = useState<ShareArea[]>([])
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    myShare()
+      .then((s) => {
+        setShare(s)
+        setAreas(s && s.trainerUid === member.trainerUid ? s.areas : [])
+      })
+      .catch(() => setShare(null))
+  }, [member.trainerUid])
+
+  if (!member.trainerUid || share === undefined) return null
+  const current = share && share.trainerUid === member.trainerUid ? share : null
+  const name = member.trainerName ?? 'Your trainer'
+
+  if (!editing && current)
+    return (
+      <Card>
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[11px] font-semibold tracking-[0.14em] uppercase text-dim">Your trainer</div>
+            <div className="font-semibold">📋 {name}</div>
+          </div>
+          <Button size="sm" onClick={() => setEditing(true)}>
+            Change
+          </Button>
+        </div>
+        <div className="text-[13px] text-dim mt-2">Can see: {current.areas.map((a) => SHARE_AREAS[a].label).join(', ')}. Read-only.</div>
+      </Card>
+    )
+
+  return (
+    <Card glow={!current} className="space-y-3">
+      <div>
+        <div className="text-[11px] font-semibold tracking-[0.14em] uppercase text-acid">Your gym assigned you a trainer</div>
+        <div className="font-display text-[19px] font-bold">📋 {name}</div>
+      </div>
+      <p className="text-[13px] text-dim">Choose what {name} can see. Nothing is shared until you say so. They can only look, never change anything. You can change this or stop any time, and access ends automatically if your membership lapses.</p>
+      {(Object.keys(SHARE_AREAS) as ShareArea[]).map((a) => (
+        <Toggle key={a} on={areas.includes(a)} onChange={(on) => setAreas(on ? [...areas, a] : areas.filter((x) => x !== a))} label={`${SHARE_AREAS[a].icon} ${SHARE_AREAS[a].label}`} hint={SHARE_AREAS[a].what} />
+      ))}
+      {areas.length > 0 && <p className="text-[12px] text-faint">Also shared so the numbers make sense: your goal, age, height, weight and calorie targets.</p>}
+      <Button
+        variant="primary"
+        block
+        disabled={busy || areas.length === 0}
+        onClick={async () => {
+          setBusy(true)
+          try {
+            await saveShare(gymId, { uid: member.trainerUid!, name }, areas)
+            setShare(await myShare())
+            setEditing(false)
+            toast(`Sharing with ${name} ✓`)
+          } catch (e) {
+            toast((e as Error).message)
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        {current ? 'Save' : `Share with ${name}`}
+      </Button>
+      {current ? (
+        <Button
+          block
+          variant="danger"
+          disabled={busy}
+          onClick={async () => {
+            await stopSharing()
+            setShare(null)
+            setAreas([])
+            setEditing(false)
+            toast('Stopped sharing')
+          }}
+        >
+          Stop sharing
+        </Button>
+      ) : null}
+      {editing && (
+        <Button block variant="ghost" onClick={() => setEditing(false)}>
+          Cancel
+        </Button>
+      )}
     </Card>
   )
 }

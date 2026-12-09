@@ -8,6 +8,8 @@ import { onAfterSync } from './lib/cloud'
 import { publishMyStats } from './lib/social'
 import { publishMemberStats } from './lib/gymhub'
 import { Community } from './screens/community/Community'
+import { OwnerHome } from './screens/staff/OwnerHome'
+import { TrainerHome } from './screens/staff/TrainerHome'
 import { Onboarding } from './screens/Onboarding'
 import { WorkoutHome } from './screens/workout/WorkoutHome'
 import { Diet } from './screens/diet/Diet'
@@ -15,13 +17,19 @@ import { Progress } from './screens/progress/Progress'
 import { ProfileScreen } from './screens/ProfileScreen'
 import { ToastHost, cx } from './ui/kit'
 
-type Tab = 'workout' | 'diet' | 'progress' | 'community' | 'me'
+type Tab = 'workout' | 'diet' | 'progress' | 'community' | 'me' | 'gym' | 'clients'
+
+const TABS_FOR: Record<'lifter' | 'trainer' | 'owner', Tab[]> = {
+  lifter: ['workout', 'diet', 'progress', 'community', 'me'],
+  trainer: ['clients', 'community', 'me'],
+  owner: ['gym', 'community', 'me'],
+}
 
 function initialTab(): { tab: Tab; weight: boolean } {
   const q = new URLSearchParams(location.search)
   if (q.get('action') === 'weight') return { tab: 'progress', weight: true }
   const t = q.get('tab') as Tab | null
-  return { tab: t && ['workout', 'diet', 'progress', 'community', 'me'].includes(t) ? t : 'workout', weight: false }
+  return { tab: t && ['workout', 'diet', 'progress', 'community', 'me', 'gym', 'clients'].includes(t) ? t : 'workout', weight: false }
 }
 
 export default function App() {
@@ -51,34 +59,47 @@ export default function App() {
   if (profile === undefined || program === undefined || !cloud.ready) return <Splash />
   if (!profile || !profile.onboarded || !program) return (
     <>
-      <Onboarding />
+      <Onboarding existing={profile} />
       <ToastHost />
     </>
   )
 
+  const role = profile.role ?? 'lifter'
+  const allowed = TABS_FOR[role]
+  const view: Tab = allowed.includes(tab) ? tab : allowed[0]
+  const nav = (t: Tab) => setTab(t)
+
   return (
     <div className="min-h-full max-w-lg mx-auto">
-      {tab === 'workout' && <WorkoutHome profile={profile} program={program} workouts={workouts} />}
-      {tab === 'diet' && <Diet profile={profile} program={program} workouts={workouts} />}
-      {tab === 'progress' && <Progress profile={profile} program={program} workouts={workouts} />}
-      {tab === 'community' && <Community profile={profile} />}
-      {tab === 'me' && <ProfileScreen profile={profile} program={program} />}
+      {view === 'gym' && <OwnerHome profile={profile} />}
+      {view === 'clients' && <TrainerHome profile={profile} />}
+      {view === 'workout' && <WorkoutHome profile={profile} program={program} workouts={workouts} />}
+      {view === 'diet' && <Diet profile={profile} program={program} workouts={workouts} />}
+      {view === 'progress' && <Progress profile={profile} program={program} workouts={workouts} />}
+      {view === 'community' && <Community profile={profile} />}
+      {view === 'me' && <ProfileScreen profile={profile} program={program} />}
 
       <ToastHost />
 
       <nav className="fixed bottom-0 left-0 right-0 z-30 glass border-t border-line pb-safe">
         <div className="max-w-lg mx-auto flex items-stretch px-2">
-          <NavBtn active={tab === 'workout'} onClick={() => setTab('workout')} label="Workout" dot={(!!activeDraft || !!cardioSession?.runningSince) && tab !== 'workout'} icon={<IconDumbbell />} />
-          <NavBtn active={tab === 'diet'} onClick={() => setTab('diet')} label="Diet" icon={<IconBowl />} />
-          <NavBtn active={tab === 'progress'} onClick={() => setTab('progress')} label="Progress" icon={<IconChart />} />
-          <NavBtn active={tab === 'community'} onClick={() => setTab('community')} label="Community" icon={<IconPeople />} />
+          {role === 'owner' && <NavBtn active={view === 'gym'} onClick={() => nav('gym')} label="My gym" icon={<IconBuilding />} />}
+          {role === 'trainer' && <NavBtn active={view === 'clients'} onClick={() => nav('clients')} label="Clients" icon={<IconClipboard />} />}
+          {role === 'lifter' && (
+            <>
+              <NavBtn active={view === 'workout'} onClick={() => nav('workout')} label="Workout" dot={(!!activeDraft || !!cardioSession?.runningSince) && view !== 'workout'} icon={<IconDumbbell />} />
+              <NavBtn active={view === 'diet'} onClick={() => nav('diet')} label="Diet" icon={<IconBowl />} />
+              <NavBtn active={view === 'progress'} onClick={() => nav('progress')} label="Progress" icon={<IconChart />} />
+            </>
+          )}
+          <NavBtn active={view === 'community'} onClick={() => nav('community')} label="Community" icon={<IconPeople />} />
           <button onClick={() => setTab('me')} className="w-16 flex flex-col items-center justify-center gap-1 h-[68px]" aria-label="Profile">
             {cloud.user?.photo ? (
-              <img src={cloud.user.photo} alt="" referrerPolicy="no-referrer" className={cx('w-7 h-7 rounded-full border-2', tab === 'me' ? 'border-acid' : 'border-transparent opacity-70')} />
+              <img src={cloud.user.photo} alt="" referrerPolicy="no-referrer" className={cx('w-7 h-7 rounded-full border-2', view === 'me' ? 'border-acid' : 'border-transparent opacity-70')} />
             ) : (
-              <span className={cx('w-7 h-7 rounded-full flex items-center justify-center text-[12px] font-bold border-2', tab === 'me' ? 'border-acid text-acid' : 'border-line text-dim')}>{(profile.name || 'Me').slice(0, 1).toUpperCase()}</span>
+              <span className={cx('w-7 h-7 rounded-full flex items-center justify-center text-[12px] font-bold border-2', view === 'me' ? 'border-acid text-acid' : 'border-line text-dim')}>{(profile.name || 'Me').slice(0, 1).toUpperCase()}</span>
             )}
-            <span className={cx('text-[10px] font-semibold', tab === 'me' ? 'text-white' : 'text-faint')}>Me</span>
+            <span className={cx('text-[10px] font-semibold', view === 'me' ? 'text-white' : 'text-faint')}>Me</span>
           </button>
         </div>
       </nav>
@@ -130,5 +151,17 @@ const IconPeople = () => (
     <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" />
     <circle cx="17" cy="9" r="2.5" />
     <path d="M16 14.2c3 0 5.5 2 5.5 5" />
+  </svg>
+)
+const IconBuilding = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4 21V5l8-3 8 3v16" />
+    <path d="M9 21v-5h6v5M8 9h1M15 9h1M8 13h1M15 13h1" />
+  </svg>
+)
+const IconClipboard = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="5" y="4" width="14" height="17" rx="2" />
+    <path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3" />
   </svg>
 )

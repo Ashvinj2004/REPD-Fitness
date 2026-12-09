@@ -69,6 +69,9 @@ export interface GymMember {
   accessUntil?: number
   renewRequested?: boolean
   stats?: { workoutsThisMonth: number; streakWeeks: number }
+  /** assigned by the gym owner */
+  trainerUid?: string
+  trainerName?: string
 }
 
 export type MembershipState =

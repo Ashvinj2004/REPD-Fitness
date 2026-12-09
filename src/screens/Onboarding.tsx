@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Activity, DayDef, Experience, Goal, Profile, Program, Scan, Sex, Split } from '../lib/db'
-import { save } from '../lib/db'
+import { patch, save } from '../lib/db'
 import { ymd } from '../lib/dates'
 import { ACTIVITY, GOALS, computeTargets, creatineDose, waterTarget } from '../lib/nutrition'
 import { SPLITS, blankProgram, generateCustom, generateProgram, trainingDaysPerWeek, type CustomDay } from '../lib/programs'
@@ -9,6 +9,7 @@ import { importPlanFile } from '../lib/planImport'
 import { cloudEnabled, signIn, useCloud } from '../lib/cloud'
 import { Button, Card, Field, NumInput, Segmented, cx, inputCls, toast } from '../ui/kit'
 import { ScanForm, emptyScan } from './progress/ScanForm'
+import { RolePicker, StaffSetup, type Role } from './RoleSetup'
 
 type Step = 'welcome' | 'basics' | 'activity' | 'scan' | 'goal' | 'creatine' | 'split' | 'summary'
 const ORDER: Step[] = ['welcome', 'basics', 'activity', 'scan', 'goal', 'creatine', 'split', 'summary']
@@ -42,10 +43,12 @@ export function defaultProfile(): Profile {
   }
 }
 
-export function Onboarding() {
+export function Onboarding({ existing = null }: { existing?: Profile | null }) {
   const cloud = useCloud()
   const [step, setStep] = useState<Step>('welcome')
-  const [p, setP] = useState<Profile>(defaultProfile)
+  // A trainer/owner switching to "I train" comes back here with role already set: skip the picker.
+  const [role, setRole] = useState<Role | null>(existing?.role === 'lifter' ? 'lifter' : null)
+  const [p, setP] = useState<Profile>(() => ({ ...defaultProfile(), ...(existing?.role === 'lifter' && existing.name ? { name: existing.name } : {}) }))
   const [scan, setScan] = useState<Omit<Scan, 'id' | 'updatedAt'> | null>(null)
   const [scanAuto, setScanAuto] = useState(false)
   const [split, setSplit] = useState<Split | null>(null)
@@ -77,11 +80,27 @@ export function Onboarding() {
       if (scan) await save<Scan>('scans', { ...scan })
       // No automatic weigh-in: the morning weight log only ever holds what the user enters.
       await save<Program>('program', { id: 'me', split: imported ? 'custom' : (split ?? 'custom'), name: imported ? 'My imported plan' : split && split !== 'custom' ? SPLITS[split].label : 'My split', source: imported ? 'import' : mode === 'auto' ? 'auto' : 'user', days })
-      await save<Profile>('profile', { ...p, onboarded: true, cycleStart: today, creatineStart: p.creatine ? today : undefined })
+      await save<Profile>('profile', { ...(existing ?? {}), ...p, role: 'lifter', lifterSetup: true, onboarded: true, cycleStart: today, creatineStart: p.creatine ? today : undefined })
     } finally {
       setBusy(false)
     }
   }
+
+  if (step !== 'welcome' && role !== 'lifter')
+    return (
+      <div className="ambient min-h-full flex flex-col px-5 pt-safe">
+        {role === null ? (
+          <RolePicker
+            onPick={(r) => {
+              setRole(r)
+              if (r === 'lifter') setStep('basics')
+            }}
+          />
+        ) : (
+          <StaffSetup role={role} existing={existing} onBack={() => setRole(null)} />
+        )}
+      </div>
+    )
 
   return (
     <div className="ambient min-h-full flex flex-col px-5 pt-safe">
@@ -133,6 +152,11 @@ export function Onboarding() {
                 {cloud.user ? 'Set up my profile' : cloudEnabled ? 'Try without an account' : 'Get started'}
               </Button>
               {cloud.error && <p className="text-bad text-[13px] text-center">{cloud.error}</p>}
+              {existing?.lifterSetup === false && (
+                <button className="w-full text-[13px] text-dim py-2" onClick={() => patch<Profile>('profile', 'me', { role: existing.staffRole ?? (existing.trainerAt ? 'trainer' : 'owner'), onboarded: true })}>
+                  ← Back to my {(existing.staffRole ?? (existing.trainerAt ? 'trainer' : 'owner')) === 'trainer' ? 'clients' : 'gym'}
+                </button>
+              )}
               {!cloud.user && <p className="text-faint text-[12px] text-center">{cloudEnabled ? 'Sign in to back up your data and sync across devices.' : 'Data is stored on this device. Export a backup any time from Profile.'}</p>}
             </div>
           </div>

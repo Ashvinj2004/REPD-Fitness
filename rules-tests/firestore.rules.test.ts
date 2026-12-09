@@ -153,3 +153,61 @@ describe('gym pages + memberships', () => {
     await assertSucceeds(deleteDoc(doc(m2, 'gyms/g1/members/m2'))) // leave
   })
 })
+
+describe('trainers', () => {
+  // continues from the gym tests: g1 is verified, owned by `owner`; m1 is an active member (access expired in that test)
+  it('trainer sees only what the member shares, only while assigned and the membership is active', async () => {
+    const owner = env.authenticatedContext('owner').firestore()
+    const coach = env.authenticatedContext('coach').firestore()
+    const other = env.authenticatedContext('coach2').firestore()
+    const mem = env.authenticatedContext('m3').firestore()
+    const future = Date.now() + 30 * 86400e3
+
+    // m3 joins and is activated
+    await assertSucceeds(setDoc(doc(mem, 'gyms/g1/members/m3'), { uid: 'm3', name: 'M3', photo: null, status: 'requested', onBoard: false, note: '' }))
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/members/m3'), { status: 'active', endDate: '2027-01-08', accessUntil: future }))
+    await assertSucceeds(setDoc(doc(mem, 'users/m3/workouts/w1'), { id: 'w1', updatedAt: 1 }))
+    await assertSucceeds(setDoc(doc(mem, 'users/m3/foods/f1'), { id: 'f1', updatedAt: 1 }))
+
+    // coach applies; can't make themselves active
+    await assertFails(setDoc(doc(coach, 'gyms/g1/trainers/coach'), { uid: 'coach', name: 'Coach', photo: null, status: 'active' }))
+    await assertSucceeds(setDoc(doc(coach, 'gyms/g1/trainers/coach'), { uid: 'coach', name: 'Coach', photo: null, status: 'requested' }))
+    await assertFails(updateDoc(doc(coach, 'gyms/g1/trainers/coach'), { status: 'active' }))
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/trainers/coach'), { status: 'active' }))
+    await assertSucceeds(setDoc(doc(other, 'gyms/g1/trainers/coach2'), { uid: 'coach2', name: 'Coach 2', photo: null, status: 'requested' }))
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/trainers/coach2'), { status: 'active' }))
+
+    // members can't assign themselves a trainer; the owner can
+    await assertFails(updateDoc(doc(mem, 'gyms/g1/members/m3'), { trainerUid: 'coach' }))
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/members/m3'), { trainerUid: 'coach', trainerName: 'Coach' }))
+    await assertSucceeds(getDocs(query(collection(coach, 'gyms/g1/members'), where('trainerUid', '==', 'coach'))))
+    await assertFails(getDocs(collection(coach, 'gyms/g1/members'))) // only their own clients
+
+    // assigned but no consent yet → nothing
+    await assertFails(getDocs(collection(coach, 'users/m3/workouts')))
+    // member shares training only
+    await assertFails(setDoc(doc(coach, 'shares/m3'), { trainerUid: 'coach', gymId: 'g1', tables: ['workouts', 'foods'] })) // trainer can't grant themselves
+    await assertFails(setDoc(doc(mem, 'shares/m3'), { trainerUid: 'coach', gymId: 'g1', tables: ['workouts', 'secrets'] }))
+    await assertSucceeds(setDoc(doc(mem, 'shares/m3'), { trainerUid: 'coach', gymId: 'g1', tables: ['workouts'] }))
+    await assertSucceeds(getDocs(collection(coach, 'users/m3/workouts')))
+    await assertFails(getDocs(collection(coach, 'users/m3/foods'))) // not shared
+    await assertFails(setDoc(doc(coach, 'users/m3/workouts/w2'), { id: 'w2', updatedAt: 1 })) // read-only
+    await assertFails(getDocs(collection(other, 'users/m3/workouts'))) // a different trainer
+
+    // owner reassigns → old trainer loses access even though the share still names them
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/members/m3'), { trainerUid: 'coach2' }))
+    await assertFails(getDocs(collection(coach, 'users/m3/workouts')))
+    await assertFails(getDocs(collection(other, 'users/m3/workouts'))) // new trainer needs the member's consent
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/members/m3'), { trainerUid: 'coach' }))
+    await assertSucceeds(getDocs(collection(coach, 'users/m3/workouts')))
+
+    // membership lapses (past cool-off) → access ends
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/members/m3'), { accessUntil: Date.now() - 1000 }))
+    await assertFails(getDocs(collection(coach, 'users/m3/workouts')))
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/members/m3'), { accessUntil: future }))
+
+    // member revokes
+    await assertSucceeds(deleteDoc(doc(mem, 'shares/m3')))
+    await assertFails(getDocs(collection(coach, 'users/m3/workouts')))
+  })
+})

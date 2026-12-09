@@ -62,6 +62,14 @@ export interface Profile extends Synced {
   homeGym?: { name: string; lat: number; lon: number; id: string } | null
   /** REPD gym you joined or asked to join (status lives in gyms/{id}/members/{uid}) */
   membership?: { gymId: string; gymName: string } | null
+  /** how they use REPD: lifter (default), trainer or gym owner — decides the home screen */
+  role?: 'lifter' | 'trainer' | 'owner'
+  /** false for trainers/owners who skipped the body/training setup */
+  lifterSetup?: boolean
+  /** last staff role, so a trainer/owner can back out of the lifter setup */
+  staffRole?: 'trainer' | 'owner'
+  /** gym you train clients at (status lives in gyms/{id}/trainers/{uid}) */
+  trainerAt?: { gymId: string; gymName: string } | null
   stepsGoal?: number
 }
 

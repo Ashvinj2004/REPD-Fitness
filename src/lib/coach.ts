@@ -1,0 +1,177 @@
+import { collection, deleteDoc, deleteField, doc, documentId, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
+import { patch, type Cardio, type Daily, type FoodEntry, type ManualPR, type Photo, type Profile, type Program, type Scan, type Workout } from './db'
+import { cloudHandles } from './cloud'
+import { addDays, ymd } from './dates'
+import type { GymListing, GymMember } from './gymhub'
+
+/**
+ * Trainers:
+ *   gyms/{gymId}/trainers/{uid}   staff record — the trainer asks, the owner activates
+ *   gyms/{gymId}/members/{uid}    the owner sets trainerUid/trainerName to assign a trainer
+ *   shares/{memberUid}            what the member agreed to share with that trainer (only the member writes it)
+ * The security rules only let a trainer read users/{member}/{table} when all three line up and the
+ * membership is still active. Read-only: trainers can never change a member's data.
+ */
+
+export type TrainerStatus = 'requested' | 'active'
+export interface Trainer {
+  uid: string
+  name: string
+  photo: string | null
+  status: TrainerStatus
+  bio?: string
+}
+
+export type ShareArea = 'training' | 'food' | 'body' | 'photos'
+export const SHARE_AREAS: Record<ShareArea, { label: string; icon: string; what: string; tables: string[] }> = {
+  training: { label: 'Training', icon: '🏋️', what: 'Your plan, workouts (exercises, sets, weights), PRs and cardio', tables: ['program', 'workouts', 'prs', 'cardio'] },
+  food: { label: 'Food', icon: '🍽️', what: 'Your food log, calories, macros and water', tables: ['foods', 'daily'] },
+  body: { label: 'Body', icon: '⚖️', what: 'Your weigh-ins, waist, body scans and steps', tables: ['daily', 'scans'] },
+  photos: { label: 'Progress photos', icon: '📸', what: 'Your progress photos', tables: ['photos'] },
+}
+/** Always included with any share: goal, targets, age, height and weight (so the numbers make sense). */
+const BASE_TABLES = ['profile']
+
+export interface Share {
+  trainerUid: string
+  trainerName: string
+  gymId: string
+  areas: ShareArea[]
+  tables: string[]
+}
+
+export function tablesFor(areas: ShareArea[]): string[] {
+  return [...new Set([...BASE_TABLES, ...areas.flatMap((a) => SHARE_AREAS[a].tables)])]
+}
+
+function need() {
+  const h = cloudHandles()
+  if (!h) throw new Error('Sign in with Google (Me tab) first.')
+  return h
+}
+
+// ───────────── trainer side ─────────────
+
+export async function requestTrainer(gym: Pick<GymListing, 'id' | 'name'>, name: string, bio: string): Promise<void> {
+  const { fs, user } = need()
+  await setDoc(doc(fs, 'gyms', gym.id, 'trainers', user.uid), { uid: user.uid, name: name.trim().slice(0, 40) || 'Trainer', photo: user.photo, status: 'requested', bio: bio.trim().slice(0, 300), requestedAt: serverTimestamp() })
+  await patch<Profile>('profile', 'me', { trainerAt: { gymId: gym.id, gymName: gym.name } })
+}
+
+export async function getMyTrainerRecord(gymId: string): Promise<Trainer | null> {
+  const { fs, user } = need()
+  const s = await getDoc(doc(fs, 'gyms', gymId, 'trainers', user.uid))
+  return s.exists() ? (s.data() as Trainer) : null
+}
+
+export async function leaveAsTrainer(gymId: string): Promise<void> {
+  const { fs, user } = need()
+  await deleteDoc(doc(fs, 'gyms', gymId, 'trainers', user.uid)).catch(() => {})
+  await patch<Profile>('profile', 'me', { trainerAt: null })
+}
+
+export async function myClients(gymId: string): Promise<GymMember[]> {
+  const { fs, user } = need()
+  const snap = await getDocs(query(collection(fs, 'gyms', gymId, 'members'), where('trainerUid', '==', user.uid)))
+  return snap.docs.map((d) => d.data() as GymMember).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** The member's consent record, or null if they haven't shared with you (yet). */
+export async function clientShare(memberUid: string): Promise<Share | null> {
+  const { fs, user } = need()
+  try {
+    const s = await getDoc(doc(fs, 'shares', memberUid))
+    const d = s.exists() ? (s.data() as Share) : null
+    return d && d.trainerUid === user.uid ? d : null
+  } catch {
+    return null // rules deny reading a share that isn't yours
+  }
+}
+
+export interface ClientData {
+  profile?: Profile
+  program?: Program
+  workouts: Workout[]
+  prs: ManualPR[]
+  cardio: Cardio[]
+  foods: FoodEntry[]
+  daily: (Daily & { id: string })[]
+  scans: Scan[]
+  photos: Photo[]
+}
+
+/** Read-only fetch of what the client shared, last `days` days for logs. */
+export async function clientData(memberUid: string, tables: string[], days = 42): Promise<ClientData> {
+  const { fs } = need()
+  const since = addDays(ymd(), -days)
+  const has = (t: string) => tables.includes(t)
+  const col = (t: string) => collection(fs, 'users', memberUid, t)
+  const rows = async <T,>(t: string, byDate: 'date' | 'id' | null) => {
+    if (!has(t)) return [] as T[]
+    const q = byDate === 'date' ? query(col(t), where('date', '>=', since)) : byDate === 'id' ? query(col(t), where(documentId(), '>=', since)) : col(t)
+    const snap = await getDocs(q)
+    return snap.docs.map((d) => d.data() as T & { deleted?: boolean }).filter((r) => !r.deleted) as T[]
+  }
+  const one = async <T,>(t: string) => (has(t) ? ((await getDoc(doc(fs, 'users', memberUid, t, 'me'))).data() as T | undefined) : undefined)
+  const [profile, program, workouts, prs, cardio, foods, daily, scans, photos] = await Promise.all([
+    one<Profile>('profile'),
+    one<Program>('program'),
+    rows<Workout>('workouts', 'date'),
+    rows<ManualPR>('prs', null),
+    rows<Cardio>('cardio', 'date'),
+    rows<FoodEntry>('foods', 'date'),
+    rows<Daily & { id: string }>('daily', 'id'),
+    rows<Scan>('scans', null),
+    rows<Photo>('photos', null),
+  ])
+  return { profile, program, workouts, prs, cardio, foods, daily, scans, photos }
+}
+
+// ───────────── owner side ─────────────
+
+export async function gymTrainers(gymId: string, activeOnly = false): Promise<Trainer[]> {
+  const { fs } = need()
+  const c = collection(fs, 'gyms', gymId, 'trainers')
+  const snap = await getDocs(activeOnly ? query(c, where('status', '==', 'active')) : c)
+  return snap.docs.map((d) => d.data() as Trainer)
+}
+
+export async function approveTrainer(gymId: string, uid: string): Promise<void> {
+  const { fs } = need()
+  await updateDoc(doc(fs, 'gyms', gymId, 'trainers', uid), { status: 'active', approvedAt: serverTimestamp() })
+}
+
+/** Remove a trainer and unassign all their clients (their access ends immediately). */
+export async function removeTrainer(gymId: string, uid: string): Promise<void> {
+  const { fs } = need()
+  const clients = await getDocs(query(collection(fs, 'gyms', gymId, 'members'), where('trainerUid', '==', uid)))
+  const b = writeBatch(fs)
+  clients.docs.forEach((d) => b.update(d.ref, { trainerUid: deleteField(), trainerName: deleteField() }))
+  b.delete(doc(fs, 'gyms', gymId, 'trainers', uid))
+  await b.commit()
+}
+
+export async function assignTrainer(gymId: string, memberUid: string, t: Pick<Trainer, 'uid' | 'name'> | null): Promise<void> {
+  const { fs } = need()
+  await updateDoc(doc(fs, 'gyms', gymId, 'members', memberUid), t ? { trainerUid: t.uid, trainerName: t.name } : { trainerUid: deleteField(), trainerName: deleteField() })
+}
+
+// ───────────── member side (consent) ─────────────
+
+export async function myShare(): Promise<Share | null> {
+  const h = cloudHandles()
+  if (!h) return null
+  const s = await getDoc(doc(h.fs, 'shares', h.user.uid))
+  return s.exists() ? (s.data() as Share) : null
+}
+
+export async function saveShare(gymId: string, trainer: { uid: string; name: string }, areas: ShareArea[]): Promise<void> {
+  const { fs, user } = need()
+  if (!areas.length) return stopSharing()
+  await setDoc(doc(fs, 'shares', user.uid), { trainerUid: trainer.uid, trainerName: trainer.name, gymId, areas, tables: tablesFor(areas), updatedAt: serverTimestamp() })
+}
+
+export async function stopSharing(): Promise<void> {
+  const { fs, user } = need()
+  await deleteDoc(doc(fs, 'shares', user.uid))
+}
