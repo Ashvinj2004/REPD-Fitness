@@ -6,9 +6,11 @@ import { exportJson, importJson } from '../lib/backup'
 import { cloudEnabled, sendFeedback, signIn, signOut, syncNow, useCloud, type FeedbackKind } from '../lib/cloud'
 import { useScans, useTargets } from '../lib/hooks'
 import { ACTIVITY, GOALS, creatineDose } from '../lib/nutrition'
-import { Button, Card, Field, NumInput, Screen, SectionTitle, Segmented, Sheet, Toggle, cx, toast } from '../ui/kit'
+import { Button, Card, Field, NumInput, Screen, SectionTitle, Segmented, Sheet, Toggle, cx, inputCls, toast } from '../ui/kit'
 import { Logo } from './Onboarding'
 import { ROLES } from './RoleSetup'
+import { isAdmin, myGyms, type GymListing } from '../lib/gymhub'
+import { RegisterGym } from './community/RegisterGym'
 
 export function ProfileScreen({ profile: p, program }: { profile: Profile; program: Program }) {
   const cloud = useCloud()
@@ -19,10 +21,16 @@ export function ProfileScreen({ profile: p, program }: { profile: Profile; progr
   const [wipe, setWipe] = useState(false)
   const [feedback, setFeedback] = useState(false)
   const up = (c: Partial<Profile>) => patch<Profile>('profile', 'me', c)
-  const showLifter = (p.role ?? 'lifter') === 'lifter' || p.lifterSetup !== false
+  const role = p.role ?? 'lifter'
+  // Gym owners see the gym, not body/nutrition/training settings. Trainers only if they also track their own training.
+  const showLifter = role === 'lifter' || (role === 'trainer' && p.lifterSetup !== false)
+  const [admin, setAdmin] = useState(false)
+  useEffect(() => {
+    if (cloud.user) isAdmin().then(setAdmin)
+  }, [cloud.user])
 
   return (
-    <Screen kicker={p.name ? `Hey ${p.name}` : 'Settings'} title="Profile" right={<Logo small />}>
+    <Screen kicker={p.name ? `Hey ${p.name}` : 'Settings'} title={role === 'owner' ? 'Account' : 'Profile'} right={<Logo small />}>
       <SectionTitle>Account</SectionTitle>
       <Card>
         {!cloudEnabled ? (
@@ -51,14 +59,24 @@ export function ProfileScreen({ profile: p, program }: { profile: Profile; progr
           </div>
         )}
         {cloud.user && (
-          <Button variant="ghost" size="sm" className="mt-2 -ml-3" onClick={() => signOut()}>
-            Sign out
-          </Button>
+          <>
+            <Button variant="ghost" size="sm" className="mt-2 -ml-3" onClick={() => signOut()}>
+              Sign out
+            </Button>
+            <div className="text-[11px] text-faint">Signing out removes your data from this device. It stays backed up to your account.</div>
+          </>
         )}
       </Card>
 
-      <SectionTitle>How you use REPD</SectionTitle>
-      <RoleSwitch p={p} />
+      {role === 'owner' && <AboutGym />}
+      {role === 'trainer' && <AboutTrainer p={p} />}
+
+      {admin && (
+        <>
+          <SectionTitle>Admin · view the app as</SectionTitle>
+          <RoleSwitch p={p} />
+        </>
+      )}
 
       {showLifter && (
         <>
@@ -409,7 +427,61 @@ function RoleSwitch({ p }: { p: Profile }) {
           {r.value === role && <span className="text-acid">✓</span>}
         </button>
       ))}
-      <p className="text-[12px] text-faint px-1">Changes your home screen. Your data stays the same.</p>
+      <p className="text-[12px] text-faint px-1">Only admin accounts can switch. Everyone else gets the home screen for what they are: owning a gym → gym dashboard, gym staff → clients.</p>
     </Card>
+  )
+}
+
+function AboutGym() {
+  const [gyms, setGyms] = useState<GymListing[] | null>(null)
+  const [edit, setEdit] = useState<GymListing | null>(null)
+  const load = () => myGyms().then(setGyms).catch(() => setGyms([]))
+  useEffect(() => {
+    load()
+  }, [])
+  return (
+    <>
+      <SectionTitle>About the gym</SectionTitle>
+      {gyms === null ? (
+        <Card className="text-dim text-[14px]">Loading…</Card>
+      ) : gyms.length === 0 ? (
+        <Card className="text-dim text-[14px]">No gym yet. Register it in the My gym tab.</Card>
+      ) : (
+        gyms.map((g) => (
+          <Card key={g.id} className="space-y-2">
+            <div className="flex items-center gap-3">
+              {g.cover ? <img src={g.cover} alt="" className="w-12 h-12 rounded-xl object-cover" /> : <div className="w-12 h-12 rounded-xl bg-surface-2 flex items-center justify-center text-xl">🏢</div>}
+              <div className="flex-1 min-w-0">
+                <div className="font-semibold truncate">{g.name}</div>
+                <div className="text-[12px] text-dim truncate">{g.address || 'No address yet'}</div>
+              </div>
+              <span className={cx('text-[11px] font-bold', g.status === 'verified' ? 'text-acid' : 'text-warn')}>{g.status === 'verified' ? '✓ VERIFIED' : g.status === 'pending' ? 'VERIFYING' : 'REJECTED'}</span>
+            </div>
+            <div className="text-[13px] text-dim">
+              {g.phone ? `📞 ${g.phone} · ` : ''}
+              {g.plans.length} plan{g.plans.length === 1 ? '' : 's'} · {g.photoCount} photo{g.photoCount === 1 ? '' : 's'} · {g.facilities.length} facilities
+            </div>
+            <Button size="sm" block onClick={() => setEdit(g)}>
+              ✏️ Edit gym details
+            </Button>
+          </Card>
+        ))
+      )}
+      {edit && <RegisterGym edit={edit} onClose={() => setEdit(null)} onSaved={load} />}
+    </>
+  )
+}
+
+function AboutTrainer({ p }: { p: Profile }) {
+  return (
+    <>
+      <SectionTitle>About you</SectionTitle>
+      <Card className="space-y-3">
+        <Field label="Name (shown to your gym and clients)">
+          <input className={inputCls} defaultValue={p.name} maxLength={40} onBlur={(e) => e.target.value.trim() && patch<Profile>('profile', 'me', { name: e.target.value.trim() })} />
+        </Field>
+        <div className="text-[13px] text-dim">{p.trainerAt ? <>Trainer at <b className="text-white">{p.trainerAt.gymName}</b></> : 'Not linked to a gym yet. Find it in the Clients tab.'}</div>
+      </Card>
+    </>
   )
 }

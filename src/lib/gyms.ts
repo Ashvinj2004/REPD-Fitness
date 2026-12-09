@@ -1,7 +1,10 @@
+import { doc, getDoc, setDoc } from 'firebase/firestore'
+import { geohashForLocation } from 'geofire-common'
+import { cloudHandles } from './cloud'
 import { kvGet, kvSet } from './db'
 
 /**
- * "Gyms near me" — free, no API key: OpenStreetMap data via the Overpass API.
+ * "Gyms near me": free, no API key. OpenStreetMap data via Photon, Nominatim and Overpass (asked in parallel).
  * Only rounded coordinates (~100 m) are sent to search; the location isn't stored on any server.
  * Data © OpenStreetMap contributors (ODbL) — attribution is shown in the UI.
  */
@@ -37,7 +40,7 @@ export function distanceKm(a: { lat: number; lon: number }, b: { lat: number; lo
   return 2 * R * Math.asin(Math.sqrt(s))
 }
 
-interface OsmElement {
+export interface OsmElement {
   type: string
   id: number
   lat?: number
@@ -46,7 +49,7 @@ interface OsmElement {
   tags?: Record<string, string>
 }
 
-export function parseGyms(elements: OsmElement[], from: { lat: number; lon: number }): Gym[] {
+export function parseGyms(elements: OsmElement[], from: { lat: number; lon: number }, max = 40): Gym[] {
   const out: Gym[] = []
   const seen = new Set<string>()
   for (const e of elements) {
@@ -61,34 +64,148 @@ export function parseGyms(elements: OsmElement[], from: { lat: number; lon: numb
     const address = [t['addr:housenumber'], t['addr:street'], t['addr:suburb'] || t['addr:city']].filter(Boolean).join(', ') || undefined
     out.push({ id: `${e.type}/${e.id}`, name, lat, lon, distanceKm: Math.round(distanceKm(from, { lat, lon }) * 10) / 10, address, hours: t.opening_hours, phone: t.phone || t['contact:phone'], website: t.website || t['contact:website'] })
   }
-  return out.sort((a, b) => a.distanceKm - b.distanceKm).slice(0, 40)
+  return out.sort((a, b) => a.distanceKm - b.distanceKm).slice(0, max)
 }
 
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']
+// ───────── sources (all free, no key; any of them can be down, so we ask them all at once) ─────────
 
-export async function findGyms(radiusKm = 5, known?: { lat: number; lon: number }): Promise<{ gyms: Gym[]; at: { lat: number; lon: number } }> {
+const NOT_A_GYM_KEYS = new Set(['highway', 'place', 'railway', 'boundary', 'public_transport', 'landuse', 'natural', 'waterway'])
+const GYM_VALUES = new Set(['fitness_centre', 'gym', 'sports_centre'])
+const GYM_NAME = /\b(gym|gymnasium|fitness|fitnes|crossfit|workout|health ?club|body ?build|muscle|iron|power ?house|strength)\b/i
+
+/** Keep real gyms: tagged as one, or a named place whose name says gym/fitness (many Indian gyms are mapped as plain buildings). */
+export function looksLikeGym(name: string | undefined, key?: string, value?: string): boolean {
+  if (!name || /gymkhana/i.test(name)) return false
+  if (key && NOT_A_GYM_KEYS.has(key)) return false
+  if (value === 'playground' || value === 'fitness_station') return false
+  return (!!value && GYM_VALUES.has(value)) || GYM_NAME.test(name)
+}
+
+const OSM_TYPE: Record<string, string> = { N: 'node', W: 'way', R: 'relation', node: 'node', way: 'way', relation: 'relation' }
+
+interface PhotonFeature {
+  geometry: { coordinates: [number, number] }
+  properties: { name?: string; osm_type?: string; osm_id?: number; osm_key?: string; osm_value?: string; housenumber?: string; street?: string; district?: string; locality?: string; city?: string }
+}
+export function photonToElements(features: PhotonFeature[]): OsmElement[] {
+  return features
+    .filter((f) => looksLikeGym(f.properties.name, f.properties.osm_key, f.properties.osm_value))
+    .map((f) => {
+      const p = f.properties
+      return { type: OSM_TYPE[p.osm_type ?? 'N'] ?? 'node', id: p.osm_id ?? 0, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], tags: { name: p.name!, 'addr:housenumber': p.housenumber ?? '', 'addr:street': p.street ?? '', 'addr:suburb': p.district || p.locality || p.city || '' } }
+    })
+}
+
+interface NominatimPlace {
+  lat: string
+  lon: string
+  name?: string
+  category?: string
+  type?: string
+  osm_type?: string
+  osm_id?: number
+  address?: Record<string, string>
+}
+export function nominatimToElements(places: NominatimPlace[]): OsmElement[] {
+  return places
+    .filter((p) => looksLikeGym(p.name, p.category, p.type))
+    .map((p) => ({ type: OSM_TYPE[p.osm_type ?? 'node'] ?? 'node', id: p.osm_id ?? 0, lat: +p.lat, lon: +p.lon, tags: { name: p.name!, 'addr:street': p.address?.road ?? '', 'addr:suburb': p.address?.suburb || p.address?.city || '' } }))
+}
+
+const json = async (url: string, init?: RequestInit) => {
+  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(12_000) })
+  if (!res.ok) throw new Error(String(res.status))
+  return res.json()
+}
+
+function bbox(at: { lat: number; lon: number }, km: number) {
+  const dLat = km / 111
+  const dLon = km / (111 * Math.cos((at.lat * Math.PI) / 180))
+  return { w: at.lon - dLon, s: at.lat - dLat, e: at.lon + dLon, n: at.lat + dLat }
+}
+
+async function fromPhoton(at: { lat: number; lon: number }, km: number): Promise<OsmElement[]> {
+  const b = bbox(at, km)
+  const box = `${b.w.toFixed(4)},${b.s.toFixed(4)},${b.e.toFixed(4)},${b.n.toFixed(4)}`
+  const urls = [`q=fitness&bbox=${box}&limit=50`, `q=gym&bbox=${box}&limit=50&osm_tag=leisure:fitness_centre`, `q=gym&bbox=${box}&limit=50`].map((q) => `https://photon.komoot.io/api/?${q}`)
+  const res = await Promise.allSettled(urls.map((u) => json(u)))
+  const ok = res.filter((r): r is PromiseFulfilledResult<{ features: PhotonFeature[] }> => r.status === 'fulfilled')
+  if (!ok.length) throw new Error('photon down')
+  return ok.flatMap((r) => photonToElements(r.value.features ?? []))
+}
+
+async function fromNominatim(at: { lat: number; lon: number }, km: number): Promise<OsmElement[]> {
+  const b = bbox(at, km)
+  const data = await json(`https://nominatim.openstreetmap.org/search?q=gym&format=jsonv2&addressdetails=1&limit=50&bounded=1&viewbox=${b.w.toFixed(4)},${b.n.toFixed(4)},${b.e.toFixed(4)},${b.s.toFixed(4)}`)
+  return nominatimToElements(data as NominatimPlace[])
+}
+
+async function fromOverpass(at: { lat: number; lon: number }, km: number): Promise<OsmElement[]> {
+  const r = Math.round(km * 1000)
+  const a = `(around:${r},${at.lat},${at.lon})`
+  const q = `[out:json][timeout:10];(nwr["leisure"="fitness_centre"]${a};nwr["amenity"="gym"]${a};nwr["name"~"gym|fitness",i]["highway"!~"."]${a};);out center tags 100;`
+  const data = await Promise.any(['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'].map((u) => json(u, { method: 'POST', body: new URLSearchParams({ data: q }) })))
+  if (!Array.isArray(data.elements)) throw new Error('bad response')
+  return (data.elements as OsmElement[]).filter((e) => looksLikeGym(e.tags?.name, undefined, e.tags?.leisure ?? e.tags?.amenity))
+}
+
+/** Same gym from two sources (or a node + building outline): same-ish name within ~150 m. */
+export function mergeGyms(gyms: Gym[]): Gym[] {
+  const norm = (n: string) => n.toLowerCase().replace(/[^a-z0-9]/g, '')
+  const out: Gym[] = []
+  for (const g of gyms) {
+    const dup = out.find((o) => norm(o.name) === norm(g.name) && distanceKm(o, g) < 0.15)
+    if (dup) {
+      dup.address ||= g.address
+      dup.hours ||= g.hours
+      dup.phone ||= g.phone
+    } else out.push({ ...g })
+  }
+  return out
+}
+
+// Shared cache: once anyone searched an area, everyone nearby gets it instantly (even if the map services are down).
+const AREA_TTL = 14 * 86400_000
+
+async function readArea(key: string): Promise<Gym[] | null> {
+  const h = cloudHandles()
+  if (!h) return null
+  try {
+    const s = await getDoc(doc(h.fs, 'gymAreas', key))
+    const d = s.data() as { gyms: Gym[]; savedAt: number } | undefined
+    return d && Date.now() - d.savedAt < AREA_TTL ? d.gyms : null
+  } catch {
+    return null
+  }
+}
+function writeArea(key: string, gyms: Gym[]) {
+  const h = cloudHandles()
+  if (!h || !gyms.length) return
+  setDoc(doc(h.fs, 'gymAreas', key), { gyms: gyms.slice(0, 60).map(({ distanceKm: _d, ...g }) => ({ ...g, address: g.address ?? null, hours: g.hours ?? null, phone: g.phone ?? null, website: g.website ?? null })), savedAt: Date.now() }).catch(() => {})
+}
+
+export async function findGyms(radiusKm = 5, known?: { lat: number; lon: number }, opts: { fresh?: boolean } = {}): Promise<{ gyms: Gym[]; at: { lat: number; lon: number }; partial: boolean }> {
   const pos = known ?? (await getPosition())
   // Round to ~100 m before sending anywhere.
   const at = { lat: Math.round(pos.lat * 1000) / 1000, lon: Math.round(pos.lon * 1000) / 1000 }
-  const r = Math.round(radiusKm * 1000)
-  const q = `[out:json][timeout:25];(nwr["leisure"="fitness_centre"](around:${r},${at.lat},${at.lon});nwr["amenity"="gym"](around:${r},${at.lat},${at.lon});nwr["leisure"="sports_centre"]["sport"~"fitness|weightlifting|crossfit"](around:${r},${at.lat},${at.lon}););out center tags 80;`
-  // Public Overpass servers are often slow/busy: ask two at once and use whichever answers first.
-  const ask = async (url: string) => {
-    const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: q }), signal: AbortSignal.timeout(30_000) })
-    if (!res.ok) throw new Error(String(res.status))
-    const data = await res.json()
-    if (!Array.isArray(data.elements)) throw new Error('bad response')
-    return data
+  const key = `${geohashForLocation([at.lat, at.lon], 5)}_${radiusKm}`
+  const withDist = (gs: Gym[]) => gs.map((g) => ({ ...g, distanceKm: Math.round(distanceKm(at, g) * 10) / 10 })).filter((g) => g.distanceKm <= radiusKm + 2).sort((a, b) => a.distanceKm - b.distanceKm).slice(0, 50)
+
+  if (!opts.fresh) {
+    const cached = await readArea(key)
+    if (cached?.length) {
+      const gyms = withDist(cached)
+      await kvSet('gyms.cache', { gyms, at, savedAt: Date.now() })
+      return { gyms, at, partial: false }
+    }
   }
-  let data: { elements: OsmElement[] }
-  try {
-    data = await Promise.any(OVERPASS.map(ask))
-  } catch {
-    throw new Error('The gym map service is busy or offline right now. Try again in a minute.')
-  }
-  const gyms = parseGyms(data.elements ?? [], at)
+  const results = await Promise.allSettled([fromPhoton(at, radiusKm), fromNominatim(at, radiusKm), fromOverpass(at, radiusKm)])
+  const ok = results.filter((r): r is PromiseFulfilledResult<OsmElement[]> => r.status === 'fulfilled')
+  if (!ok.length) throw new Error('The free map services aren’t answering right now. Try again in a minute. REPD gyms above still work.')
+  const gyms = withDist(mergeGyms(parseGyms(ok.flatMap((r) => r.value), at, 200)))
   await kvSet('gyms.cache', { gyms, at, savedAt: Date.now() })
-  return { gyms, at }
+  writeArea(key, gyms)
+  return { gyms, at, partial: ok.length < results.length }
 }
 
 export const cachedGyms = () => kvGet<{ gyms: Gym[]; at: { lat: number; lon: number }; savedAt: number }>('gyms.cache')

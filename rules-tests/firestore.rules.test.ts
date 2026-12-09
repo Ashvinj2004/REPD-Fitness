@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
-import { deleteDoc, doc, getDoc, getDocs, collection, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
+import { collectionGroup, deleteDoc, doc, getDoc, getDocs, collection, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
 
 let env: RulesTestEnvironment
 const card = (uid: string) => ({ uid, name: uid.toUpperCase(), photo: null, code: 'ABC234', gym: null, stats: {} })
@@ -209,5 +209,40 @@ describe('trainers', () => {
     // member revokes
     await assertSucceeds(deleteDoc(doc(mem, 'shares/m3')))
     await assertFails(getDocs(collection(coach, 'users/m3/workouts')))
+  })
+})
+
+describe('trainer feedback + role lookup', () => {
+  it('only the assigned trainer can send feedback; member reads it', async () => {
+    const owner = env.authenticatedContext('owner').firestore()
+    const coach = env.authenticatedContext('coach').firestore()
+    const other = env.authenticatedContext('coach2').firestore()
+    const mem = env.authenticatedContext('m3').firestore()
+    const rando = env.authenticatedContext('rando').firestore()
+    const note = (from: string) => ({ fromUid: from, fromName: 'Coach', text: 'Great squat session!', area: 'training', createdAt: Date.now(), read: false })
+    // from the trainers test: m3 is assigned to coach, both active
+    await assertSucceeds(setDoc(doc(coach, 'gyms/g1/members/m3/notes/n1'), note('coach')))
+    await assertFails(setDoc(doc(other, 'gyms/g1/members/m3/notes/n2'), note('coach2'))) // not their client
+    await assertFails(setDoc(doc(coach, 'gyms/g1/members/m3/notes/n3'), note('owner'))) // can't impersonate
+    await assertFails(setDoc(doc(coach, 'gyms/g1/members/m3/notes/n4'), { ...note('coach'), area: 'secrets' }))
+    await assertSucceeds(getDocs(collection(mem, 'gyms/g1/members/m3/notes')))
+    await assertSucceeds(getDocs(collection(owner, 'gyms/g1/members/m3/notes')))
+    await assertFails(getDocs(collection(rando, 'gyms/g1/members/m3/notes')))
+    await assertSucceeds(updateDoc(doc(mem, 'gyms/g1/members/m3/notes/n1'), { read: true }))
+    await assertFails(updateDoc(doc(mem, 'gyms/g1/members/m3/notes/n1'), { text: 'edited' }))
+    await assertFails(updateDoc(doc(coach, 'gyms/g1/members/m3/notes/n1'), { read: false }))
+    await assertSucceeds(deleteDoc(doc(mem, 'gyms/g1/members/m3/notes/n1')))
+  })
+  it('a trainer can find their own staff record from any device, not other people’s', async () => {
+    const coach = env.authenticatedContext('coach').firestore()
+    await assertSucceeds(getDocs(query(collectionGroup(coach, 'trainers'), where('uid', '==', 'coach'))))
+    await assertFails(getDocs(query(collectionGroup(coach, 'trainers'), where('uid', '==', 'coach2'))))
+  })
+  it('shared free-map cache: signed-in read/write, size-limited', async () => {
+    const a = env.authenticatedContext('alice').firestore()
+    await assertSucceeds(setDoc(doc(a, 'gymAreas/tepz1_5'), { gyms: [{ id: 'node/1', name: 'X', lat: 1, lon: 2 }], savedAt: Date.now() }))
+    await assertSucceeds(getDoc(doc(a, 'gymAreas/tepz1_5')))
+    await assertFails(setDoc(doc(a, 'gymAreas/tepz1_5'), { gyms: Array.from({ length: 61 }, () => ({})), savedAt: Date.now() }))
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'gymAreas/tepz1_5')))
   })
 })

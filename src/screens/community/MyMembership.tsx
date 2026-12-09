@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { fmtDate } from '../../lib/dates'
 import { GRACE_DAYS, gymBoard, leaveGym, requestRenewal, type GymListing, type GymMember, type MembershipState } from '../../lib/gymhub'
-import { SHARE_AREAS, myShare, saveShare, stopSharing, type Share, type ShareArea } from '../../lib/coach'
+import { NOTE_AREAS, SHARE_AREAS, deleteNote, markNotesRead, memberNotes, myShare, saveShare, stopSharing, type Share, type ShareArea, type TrainerNote } from '../../lib/coach'
+import { useCloud } from '../../lib/cloud'
 import { Badge, Bar, Button, Card, Toggle, cx, toast } from '../../ui/kit'
 
 interface Props {
@@ -119,6 +120,7 @@ export function MyMembership({ gymId, gymName, gym, member, state, myUid, onChan
       </Card>
 
       {member.trainerUid && <TrainerConsent gymId={gym.id} member={member} />}
+      {member.trainerUid && <TrainerNotes gymId={gym.id} />}
 
       {board && board.length > 0 && (
         <Card className="!p-0 overflow-hidden">
@@ -278,6 +280,50 @@ export function TrainerConsent({ gymId, member }: { gymId: string; member: GymMe
         <Button block variant="ghost" onClick={() => setEditing(false)}>
           Cancel
         </Button>
+      )}
+    </Card>
+  )
+}
+
+/** Feedback your trainer sent you. */
+export function TrainerNotes({ gymId }: { gymId: string }) {
+  const cloud = useCloud()
+  const [notes, setNotes] = useState<TrainerNote[] | null>(null)
+  const [all, setAll] = useState(false)
+  useEffect(() => {
+    if (!cloud.user) return
+    memberNotes(gymId, cloud.user.uid)
+      .then((n) => {
+        setNotes(n)
+        markNotesRead(gymId, n).catch(() => {})
+      })
+      .catch(() => setNotes([]))
+  }, [gymId, cloud.user])
+  if (!notes?.length || !cloud.user) return null
+  const unread = notes.filter((n) => !n.read).length
+  return (
+    <Card className="space-y-2">
+      <div className="flex items-center justify-between">
+        <div className="text-[11px] font-semibold tracking-[0.14em] uppercase text-acid">From your trainer</div>
+        {unread > 0 && <Badge>{unread} new</Badge>}
+      </div>
+      {(all ? notes : notes.slice(0, 3)).map((n) => (
+        <div key={n.id} className={cx('rounded-2xl px-3 py-2.5 border', n.read ? 'border-line bg-surface-2' : 'border-acid/40 bg-acid/[0.06]')}>
+          <div className="flex items-center justify-between text-[11px] text-dim">
+            <span>
+              {NOTE_AREAS[n.area]} · {n.fromName} · {new Date(n.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+            </span>
+            <button className="text-faint" onClick={() => deleteNote(gymId, cloud.user!.uid, n.id).then(() => setNotes(notes.filter((x) => x.id !== n.id)))} aria-label="Delete">
+              ✕
+            </button>
+          </div>
+          <div className="text-[14px] mt-1 whitespace-pre-line">{n.text}</div>
+        </div>
+      ))}
+      {notes.length > 3 && (
+        <button className="text-[12px] text-cyan" onClick={() => setAll(!all)}>
+          {all ? 'Show less' : `Show all ${notes.length}`}
+        </button>
       )}
     </Card>
   )

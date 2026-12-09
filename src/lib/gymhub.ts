@@ -20,8 +20,54 @@ export const MAX_PHOTOS = 6
 
 export interface GymPlan {
   name: string
+  /** 0 = day pass */
   months: number
   price: number
+}
+
+/** "HH:MM" 24h. A day can have several sessions, e.g. morning 5–11 and evening 4–10. */
+export interface Slot {
+  open: string
+  close: string
+}
+/** 7 entries, Monday first. Empty slots = closed that day. */
+export type WeekSchedule = { slots: Slot[] }[]
+
+export const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+export const DEFAULT_SCHEDULE: WeekSchedule = Array.from({ length: 7 }, (_, i) => ({ slots: i === 6 ? [{ open: '06:00', close: '11:00' }] : [{ open: '05:00', close: '11:00' }, { open: '16:00', close: '22:00' }] }))
+
+const mins = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5)
+/** "5 am", "4:30 pm" */
+export function fmtTime(t: string): string {
+  const h = +t.slice(0, 2)
+  const m = t.slice(3, 5)
+  const h12 = h % 12 || 12
+  return `${h12}${m !== '00' ? ':' + m : ''} ${h < 12 || h === 24 ? 'am' : 'pm'}`
+}
+export const fmtSlots = (slots: Slot[]) => (slots.length ? slots.map((s) => `${fmtTime(s.open)}–${fmtTime(s.close)}`).join(', ') : 'Closed')
+
+/** Pure + testable: is the gym open at `now`, and what's next. */
+export function openStatus(schedule: WeekSchedule | null | undefined, now: Date): { open: boolean; label: string } | null {
+  if (!schedule || schedule.length !== 7) return null
+  const dow = (now.getDay() + 6) % 7
+  const t = now.getHours() * 60 + now.getMinutes()
+  const today = schedule[dow].slots
+  const cur = today.find((s) => mins(s.open) <= t && t < mins(s.close))
+  if (cur) return { open: true, label: `Open now · closes ${fmtTime(cur.close)}` }
+  const later = today.find((s) => mins(s.open) > t)
+  if (later) return { open: false, label: `Closed · opens ${fmtTime(later.open)}` }
+  for (let i = 1; i <= 7; i++) {
+    const d = schedule[(dow + i) % 7].slots
+    if (d.length) return { open: false, label: `Closed · opens ${i === 1 ? 'tomorrow' : WEEKDAY_SHORT[(dow + i) % 7]} ${fmtTime(d[0].open)}` }
+  }
+  return { open: false, label: 'Closed' }
+}
+
+/** Cheapest per-month price among monthly+ plans, and the day pass if any. */
+export function priceSummary(plans: GymPlan[]): { perMonth: number | null; dayPass: number | null } {
+  const monthly = plans.filter((p) => p.months > 0 && p.price > 0)
+  const day = plans.find((p) => p.months === 0 && p.price > 0)
+  return { perMonth: monthly.length ? Math.min(...monthly.map((p) => Math.round(p.price / p.months))) : null, dayPass: day?.price ?? null }
 }
 
 export type GymStatus = 'pending' | 'verified' | 'rejected'
@@ -39,6 +85,9 @@ export interface GymListing {
   hours: string
   facilities: string[]
   plans: GymPlan[]
+  schedule?: WeekSchedule | null
+  /** e.g. "Ladies batch 11 am–1 pm" */
+  hoursNote?: string
   currency: string
   cover: string | null
   photoCount: number
@@ -94,6 +143,7 @@ export function membershipState(m: Pick<GymMember, 'status' | 'endDate'> | null 
 
 /** Membership end date: start + N months − 1 day (a 1-month plan from 9 Dec runs to 8 Jan). */
 export function planEndDate(start: string, months: number): string {
+  if (months <= 0) return start // day pass
   const d = parseYmd(start)
   const day = d.getDate()
   d.setDate(1)

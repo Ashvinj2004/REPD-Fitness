@@ -45,3 +45,31 @@ describe('gyms near me', () => {
     expect(distanceKm({ lat: 0, lon: 0 }, { lat: 0, lon: 1 })).toBeCloseTo(111.2, 0)
   })
 })
+
+describe('free gym sources', () => {
+  it('keeps real gyms (incl. ones mapped as plain buildings) and drops look-alikes', async () => {
+    const { looksLikeGym, photonToElements, mergeGyms } = await import('../lib/gyms')
+    expect(looksLikeGym('Life Long Fitness', 'building', 'yes')).toBe(true)
+    expect(looksLikeGym('Anytime Fitness', 'leisure', 'fitness_centre')).toBe(true)
+    expect(looksLikeGym('Naresh Gym', 'building', 'house')).toBe(true)
+    expect(looksLikeGym('Gymkhana Club', 'highway', 'bus_stop')).toBe(false)
+    expect(looksLikeGym('Gymkhana Grounds', 'leisure', 'playground')).toBe(false)
+    expect(looksLikeGym('Sri Durga Super Market', 'shop', 'mall')).toBe(false)
+    expect(looksLikeGym(undefined, 'leisure', 'fitness_centre')).toBe(false)
+
+    const els = photonToElements([
+      { geometry: { coordinates: [80.65, 16.51] }, properties: { name: 'D fitness Club', osm_type: 'N', osm_id: 7, osm_key: 'leisure', osm_value: 'fitness_centre', street: 'MG Road' } },
+      { geometry: { coordinates: [80.6, 16.5] }, properties: { name: 'Gymkhana Club', osm_type: 'N', osm_id: 8, osm_key: 'highway', osm_value: 'bus_stop' } },
+    ])
+    expect(els).toHaveLength(1)
+    expect(els[0]).toMatchObject({ type: 'node', id: 7, lat: 16.51, lon: 80.65 })
+
+    const merged = mergeGyms([
+      { id: 'node/1', name: 'Life Long Fitness', lat: 16.5, lon: 80.6, distanceKm: 1 },
+      { id: 'way/2', name: 'Life long  fitness', lat: 16.5005, lon: 80.6005, distanceKm: 1, address: 'Benz Circle' },
+      { id: 'node/3', name: 'Life Long Fitness', lat: 16.55, lon: 80.6, distanceKm: 5 }, // another branch
+    ])
+    expect(merged).toHaveLength(2)
+    expect(merged[0].address).toBe('Benz Circle')
+  })
+})

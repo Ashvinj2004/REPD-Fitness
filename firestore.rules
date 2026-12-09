@@ -85,7 +85,20 @@ service cloud.firestore {
       allow update: if false;
     }
 
-    // What a member shares with their trainer. Only the member can write it.
+    // A trainer can find their own staff records across gyms (collection-group query on uid).
+    match /{path=**}/trainers/{tuid} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // Shared cache of free map gym listings per ~5 km area (public OpenStreetMap data, not personal).
+    match /gymAreas/{key} {
+      allow read: if signedIn();
+      allow write: if signedIn() && key.size() < 20
+        && request.resource.data.gyms is list && request.resource.data.gyms.size() <= 60
+        && request.resource.data.savedAt is number;
+    }
+
+        // What a member shares with their trainer. Only the member can write it.
     match /shares/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || resource.data.trainerUid == request.auth.uid);
       allow create, update: if signedIn() && request.auth.uid == uid
@@ -129,7 +142,8 @@ service cloud.firestore {
         && d.facilities is list && d.facilities.size() <= 30
         && d.plans is list && d.plans.size() <= 12
         && (d.cover == null || (d.cover is string && d.cover.size() < 120000))
-        && d.photoCount is int && d.photoCount <= 6;
+        && d.photoCount is int && d.photoCount <= 6
+        && (!('schedule' in d) || d.schedule == null || (d.schedule is list && d.schedule.size() == 7));
     }
 
     // Listing: everyone can see verified gyms; the owner and admins also see pending/rejected ones.
@@ -185,6 +199,24 @@ service cloud.firestore {
         // Only the gym owner can activate/extend/end a membership.
         allow update: if ownsGym(gymId) || (me() && memberEdit());
         allow delete: if me() || ownsGym(gymId);
+
+        // Feedback from the member's assigned trainer. Member reads (and marks read / deletes); the owner can see it too.
+        match /notes/{noteId} {
+          function assignedTrainer() {
+            return signedIn()
+              && get(/databases/$(database)/documents/gyms/$(gymId)/members/$(uid)).data.get('trainerUid', '') == request.auth.uid
+              && isActiveTrainer(gymId);
+          }
+          allow read: if me() || assignedTrainer() || ownsGym(gymId);
+          allow create: if assignedTrainer()
+            && request.resource.data.fromUid == request.auth.uid
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000
+            && request.resource.data.createdAt is number
+            && request.resource.data.area in ['general', 'training', 'food', 'body'];
+          allow update: if me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+          allow delete: if me() || (signedIn() && resource.data.fromUid == request.auth.uid);
+        }
       }
 
       // Trainers ask to join as staff; only the owner activates them. Members of the gym can see active trainers.

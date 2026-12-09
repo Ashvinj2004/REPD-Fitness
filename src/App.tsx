@@ -7,9 +7,12 @@ import { useCardioSession } from './lib/cardio'
 import { onAfterSync } from './lib/cloud'
 import { publishMyStats } from './lib/social'
 import { publishMemberStats } from './lib/gymhub'
+import { resolveRole } from './lib/roles'
+import { memberNotes } from './lib/coach'
 import { Community } from './screens/community/Community'
 import { OwnerHome } from './screens/staff/OwnerHome'
 import { TrainerHome } from './screens/staff/TrainerHome'
+import { OwnerPage } from './screens/staff/OwnerPage'
 import { Onboarding } from './screens/Onboarding'
 import { WorkoutHome } from './screens/workout/WorkoutHome'
 import { Diet } from './screens/diet/Diet'
@@ -17,19 +20,19 @@ import { Progress } from './screens/progress/Progress'
 import { ProfileScreen } from './screens/ProfileScreen'
 import { ToastHost, cx } from './ui/kit'
 
-type Tab = 'workout' | 'diet' | 'progress' | 'community' | 'me' | 'gym' | 'clients'
+type Tab = 'workout' | 'diet' | 'progress' | 'community' | 'me' | 'gym' | 'clients' | 'page'
 
 const TABS_FOR: Record<'lifter' | 'trainer' | 'owner', Tab[]> = {
   lifter: ['workout', 'diet', 'progress', 'community', 'me'],
   trainer: ['clients', 'community', 'me'],
-  owner: ['gym', 'community', 'me'],
+  owner: ['gym', 'page', 'me'],
 }
 
 function initialTab(): { tab: Tab; weight: boolean } {
   const q = new URLSearchParams(location.search)
   if (q.get('action') === 'weight') return { tab: 'progress', weight: true }
   const t = q.get('tab') as Tab | null
-  return { tab: t && ['workout', 'diet', 'progress', 'community', 'me', 'gym', 'clients'].includes(t) ? t : 'workout', weight: false }
+  return { tab: t && ['workout', 'diet', 'progress', 'community', 'me', 'gym', 'clients', 'page'].includes(t) ? t : 'workout', weight: false }
 }
 
 export default function App() {
@@ -52,9 +55,20 @@ export default function App() {
       onAfterSync(() => {
         publishMyStats().catch(() => {})
         publishMemberStats().catch(() => {})
+        resolveRole().catch(() => {})
       }),
     [],
   )
+
+  // Dot on Community when the member's trainer sent feedback they haven't read.
+  const [notesDot, setNotesDot] = useState(false)
+  const memberGym = profile?.membership?.gymId
+  useEffect(() => {
+    if (!cloud.user || !memberGym) return setNotesDot(false)
+    memberNotes(memberGym, cloud.user.uid)
+      .then((n) => setNotesDot(n.some((x) => !x.read)))
+      .catch(() => setNotesDot(false))
+  }, [cloud.user, memberGym, tab])
 
   if (profile === undefined || program === undefined || !cloud.ready) return <Splash />
   if (!profile || !profile.onboarded || !program) return (
@@ -73,6 +87,7 @@ export default function App() {
     <div className="min-h-full max-w-lg mx-auto">
       {view === 'gym' && <OwnerHome profile={profile} />}
       {view === 'clients' && <TrainerHome profile={profile} />}
+      {view === 'page' && <OwnerPage />}
       {view === 'workout' && <WorkoutHome profile={profile} program={program} workouts={workouts} />}
       {view === 'diet' && <Diet profile={profile} program={program} workouts={workouts} />}
       {view === 'progress' && <Progress profile={profile} program={program} workouts={workouts} />}
@@ -92,14 +107,16 @@ export default function App() {
               <NavBtn active={view === 'progress'} onClick={() => nav('progress')} label="Progress" icon={<IconChart />} />
             </>
           )}
-          <NavBtn active={view === 'community'} onClick={() => nav('community')} label="Community" icon={<IconPeople />} />
-          <button onClick={() => setTab('me')} className="w-16 flex flex-col items-center justify-center gap-1 h-[68px]" aria-label="Profile">
+          {role === 'owner' && <NavBtn active={view === 'page'} onClick={() => nav('page')} label="Gym page" icon={<IconStorefront />} />}
+          {role !== 'owner' && <NavBtn active={view === 'community'} onClick={() => nav('community')} label="Community" dot={notesDot && view !== 'community'} icon={<IconPeople />} />}
+          <button onClick={() => setTab('me')} className="relative flex-1 flex flex-col items-center justify-center gap-1 h-[68px]" aria-label="Profile">
+            {view === 'me' && <span className="absolute top-0 w-10 h-0.5 rounded-full bg-acid shadow-[0_0_12px_2px_rgb(200_255_62/0.6)]" />}
             {cloud.user?.photo ? (
-              <img src={cloud.user.photo} alt="" referrerPolicy="no-referrer" className={cx('w-7 h-7 rounded-full border-2', view === 'me' ? 'border-acid' : 'border-transparent opacity-70')} />
+              <img src={cloud.user.photo} alt="" referrerPolicy="no-referrer" className={cx('w-6 h-6 rounded-full border-2', view === 'me' ? 'border-acid' : 'border-transparent opacity-70')} />
             ) : (
-              <span className={cx('w-7 h-7 rounded-full flex items-center justify-center text-[12px] font-bold border-2', view === 'me' ? 'border-acid text-acid' : 'border-line text-dim')}>{(profile.name || 'Me').slice(0, 1).toUpperCase()}</span>
+              <span className={cx('w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold border-2', view === 'me' ? 'border-acid text-acid' : 'border-line text-dim')}>{(profile.name || 'Me').slice(0, 1).toUpperCase()}</span>
             )}
-            <span className={cx('text-[10px] font-semibold', view === 'me' ? 'text-white' : 'text-faint')}>Me</span>
+            <span className={cx('text-[11px] font-semibold', view === 'me' ? 'text-white' : 'text-faint')}>Me</span>
           </button>
         </div>
       </nav>
@@ -163,5 +180,12 @@ const IconClipboard = () => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <rect x="5" y="4" width="14" height="17" rx="2" />
     <path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3" />
+  </svg>
+)
+const IconStorefront = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 9l1.5-5h15L21 9" />
+    <path d="M3 9c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 3 3s3-1.3 3-3c0 1.7 1.3 3 3 3s3-1.3 3-3" />
+    <path d="M5 12v9h14v-9M10 21v-5h4v5" />
   </svg>
 )

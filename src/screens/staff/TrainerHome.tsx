@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Profile } from '../../lib/db'
+import { patch, type Profile } from '../../lib/db'
+import { findTrainerGym } from '../../lib/roles'
 import { useCloud } from '../../lib/cloud'
 import { fmtDate } from '../../lib/dates'
 import { getPosition } from '../../lib/gyms'
@@ -15,10 +16,17 @@ export function TrainerHome({ profile }: { profile: Profile }) {
   const at = profile.trainerAt
   const [rec, setRec] = useState<Trainer | null | undefined>(undefined)
   const [clients, setClients] = useState<{ m: GymMember; share: Share | null }[] | null>(null)
-  const [open, setOpen] = useState<{ m: GymMember; share: Share } | null>(null)
+  const [open, setOpen] = useState<{ m: GymMember; share: Share | null } | null>(null)
 
   const load = useCallback(async () => {
-    if (!cloud.user || !at) return
+    if (!cloud.user) return
+    if (!at) {
+      // Already on a gym's staff (e.g. signed in on a new phone)? Find it on the server.
+      const found = await findTrainerGym().catch(() => null)
+      if (found) await patch<Profile>('profile', 'me', { trainerAt: found })
+      else setRec(null)
+      return
+    }
     try {
       const r = await getMyTrainerRecord(at.gymId)
       setRec(r)
@@ -89,7 +97,7 @@ export function TrainerHome({ profile }: { profile: Profile }) {
             </Card>
           )}
           {clients?.map(({ m, share }) => (
-            <Card key={m.uid} onClick={share ? () => setOpen({ m, share }) : undefined} className={share ? 'cursor-pointer' : ''}>
+            <Card key={m.uid} onClick={() => setOpen({ m, share })} className="cursor-pointer">
               <div className="flex items-center gap-3">
                 <Avatar name={m.name} photo={m.photo} />
                 <div className="flex-1 min-w-0">
@@ -99,7 +107,8 @@ export function TrainerHome({ profile }: { profile: Profile }) {
                     {m.endDate && ` · until ${fmtDate(m.endDate)}`}
                   </div>
                 </div>
-                {share ? <span className="text-dim">›</span> : <Badge tone="dim">Waiting</Badge>}
+                {!share && <Badge tone="dim">Waiting</Badge>}
+                <span className="text-dim">›</span>
               </div>
               <div className="flex flex-wrap gap-1.5 mt-2">
                 {share ? (
@@ -116,7 +125,7 @@ export function TrainerHome({ profile }: { profile: Profile }) {
           ))}
         </>
       )}
-      {open && <ClientView member={open.m} share={open.share} onClose={() => setOpen(null)} />}
+      {open && at && <ClientView gymId={at.gymId} myName={profile.name} member={open.m} share={open.share} onClose={() => setOpen(null)} />}
     </Screen>
   )
 }

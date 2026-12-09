@@ -1,4 +1,4 @@
-import { collection, deleteDoc, deleteField, doc, documentId, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
+import { addDoc, collection, deleteDoc, deleteField, doc, documentId, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
 import { patch, type Cardio, type Daily, type FoodEntry, type ManualPR, type Photo, type Profile, type Program, type Scan, type Workout } from './db'
 import { cloudHandles } from './cloud'
 import { addDays, ymd } from './dates'
@@ -174,4 +174,44 @@ export async function saveShare(gymId: string, trainer: { uid: string; name: str
 export async function stopSharing(): Promise<void> {
   const { fs, user } = need()
   await deleteDoc(doc(fs, 'shares', user.uid))
+}
+
+// ───────────── trainer → member feedback ─────────────
+
+export type NoteArea = 'general' | 'training' | 'food' | 'body'
+export const NOTE_AREAS: Record<NoteArea, string> = { general: '💬 General', training: '🏋️ Training', food: '🍽️ Food', body: '⚖️ Body' }
+
+export interface TrainerNote {
+  id: string
+  fromUid: string
+  fromName: string
+  text: string
+  area: NoteArea
+  createdAt: number
+  read?: boolean
+}
+
+export async function sendNote(gymId: string, memberUid: string, fromName: string, text: string, area: NoteArea): Promise<void> {
+  const { fs, user } = need()
+  await addDoc(collection(fs, 'gyms', gymId, 'members', memberUid, 'notes'), { fromUid: user.uid, fromName: fromName.slice(0, 40), text: text.trim().slice(0, 1000), area, createdAt: Date.now(), read: false })
+}
+
+export async function memberNotes(gymId: string, memberUid: string): Promise<TrainerNote[]> {
+  const { fs } = need()
+  const snap = await getDocs(query(collection(fs, 'gyms', gymId, 'members', memberUid, 'notes'), orderBy('createdAt', 'desc'), limit(30)))
+  return snap.docs.map((d) => ({ ...(d.data() as Omit<TrainerNote, 'id'>), id: d.id }))
+}
+
+export async function markNotesRead(gymId: string, notes: TrainerNote[]): Promise<void> {
+  const { fs, user } = need()
+  const unread = notes.filter((n) => !n.read)
+  if (!unread.length) return
+  const b = writeBatch(fs)
+  unread.forEach((n) => b.update(doc(fs, 'gyms', gymId, 'members', user.uid, 'notes', n.id), { read: true }))
+  await b.commit()
+}
+
+export async function deleteNote(gymId: string, memberUid: string, id: string): Promise<void> {
+  const { fs } = need()
+  await deleteDoc(doc(fs, 'gyms', gymId, 'members', memberUid, 'notes', id))
 }

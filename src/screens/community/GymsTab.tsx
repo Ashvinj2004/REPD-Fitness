@@ -6,12 +6,13 @@ import { ymd } from '../../lib/dates'
 import { cachedGyms, directionsUrl, findGyms, getPosition, type Gym } from '../../lib/gyms'
 import { getGym, getMember, isAdmin, membershipState, myGyms, nearbyGyms, publishMemberStats, type GymListing, type GymMember } from '../../lib/gymhub'
 import { publishMyStats } from '../../lib/social'
-import { Badge, Button, Card, Chip, Empty, SectionTitle, cx, toast } from '../../ui/kit'
+import { Badge, Button, Card, Chip, Empty, SectionTitle, toast } from '../../ui/kit'
 import { AdminSheet } from './AdminSheet'
 import { GymPage } from './GymPage'
 import { ExpiredScreen, MyMembership } from './MyMembership'
 import { OwnerDashboard } from './OwnerDashboard'
 import { RegisterGym } from './RegisterGym'
+import { GymCard } from './GymView'
 
 type Nearby = GymListing & { distanceKm: number }
 
@@ -80,7 +81,7 @@ export function GymsTab({ profile }: { profile: Profile }) {
       const pos = await getPosition()
       if (signedIn) setRepd(await nearbyGyms(pos, r).catch(() => []))
       setBusy('osm')
-      setOsm((await findGyms(r, pos)).gyms)
+      setOsm((await findGyms(r, pos, { fresh: !!osm })).gyms)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -186,33 +187,7 @@ export function GymsTab({ profile }: { profile: Profile }) {
         <>
           <SectionTitle>On REPD</SectionTitle>
           {repd.map((g) => (
-            <Card key={g.id} onClick={() => setPage({ gym: g, km: g.distanceKm })} className={cx('cursor-pointer !p-0 overflow-hidden', gymId === g.id && 'border-acid/40')}>
-              {g.cover && <img src={g.cover} alt="" className="w-full h-32 object-cover" />}
-              <div className="p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="font-semibold truncate">
-                      {g.name} <span className="text-acid">✓</span>
-                    </div>
-                    {g.address && <div className="text-[12px] text-dim truncate">{g.address}</div>}
-                  </div>
-                  <div className="num text-[15px] font-bold shrink-0">{g.distanceKm} km</div>
-                </div>
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {g.plans.length > 0 && (
-                    <span className="text-[11px] px-2 py-1 rounded-full bg-acid/10 text-acid border border-acid/25 num">
-                      from {g.currency}
-                      {Math.min(...g.plans.map((p) => Math.round(p.price / p.months))).toLocaleString()}/mo
-                    </span>
-                  )}
-                  {g.facilities.slice(0, 3).map((f) => (
-                    <span key={f} className="text-[11px] px-2 py-1 rounded-full bg-surface-2 border border-line">
-                      {f}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </Card>
+            <GymCard key={g.id} gym={g} distanceKm={g.distanceKm} mine={gymId === g.id} onClick={() => setPage({ gym: g, km: g.distanceKm })} />
           ))}
         </>
       )}

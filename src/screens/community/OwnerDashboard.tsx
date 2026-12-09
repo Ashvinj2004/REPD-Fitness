@@ -322,43 +322,77 @@ export function OwnerPanel({ gym, onEdit, onDeleted }: { gym: GymListing; onEdit
 }
 
 function TrainerRow({ gym, t, clients, onChanged }: { gym: GymListing; t: Trainer; clients: GymMember[]; onChanged: () => void }) {
+  const [open, setOpen] = useState(false)
   const [confirm, setConfirm] = useState(false)
   return (
     <Card>
-      <div className="flex items-center gap-3">
+      <button className="w-full flex items-center gap-3 text-left" onClick={() => setOpen(!open)}>
         <Avatar name={t.name} photo={t.photo} />
         <div className="flex-1 min-w-0">
           <div className="font-semibold truncate">{t.name}</div>
           <div className="text-[12px] text-dim">
             {clients.length} client{clients.length === 1 ? '' : 's'}
-            {clients.length > 0 && `: ${clients.slice(0, 3).map((c) => c.name).join(', ')}${clients.length > 3 ? '…' : ''}`}
           </div>
         </div>
-      </div>
-      <div className="text-right mt-2">
-        {confirm ? (
-          <span className="text-[12px]">
-            Remove {t.name}? Their clients are unassigned.{' '}
-            <button
-              className="text-bad font-semibold ml-1"
-              onClick={async () => {
-                await removeTrainer(gym.id, t.uid)
-                toast('Trainer removed')
-                onChanged()
-              }}
-            >
-              Remove
-            </button>
-            <button className="text-dim ml-3" onClick={() => setConfirm(false)}>
-              Cancel
-            </button>
-          </span>
-        ) : (
-          <button className="text-[12px] text-faint" onClick={() => setConfirm(true)}>
-            Remove trainer
-          </button>
-        )}
-      </div>
+        <span className={cx('text-dim transition', open && 'rotate-90')}>›</span>
+      </button>
+      {open && (
+        <div className="mt-3 space-y-2">
+          {t.bio && <div className="text-[13px] text-dim">{t.bio}</div>}
+          {clients.length === 0 ? (
+            <div className="text-[13px] text-faint">No clients yet. Assign members from the Members tab.</div>
+          ) : (
+            <div className="rounded-2xl border border-line overflow-hidden">
+              {clients.map((c) => (
+                <div key={c.uid} className="flex items-center gap-3 px-3 py-2.5 border-b border-line last:border-0">
+                  <Avatar name={c.name} photo={c.photo} />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[14px] truncate">{c.name}</div>
+                    <div className="text-[11px] text-dim">
+                      {c.stats ? `${c.stats.workoutsThisMonth} workouts this month · ` : ''}
+                      {c.plan} until {c.endDate ? fmtDate(c.endDate) : '—'}
+                    </div>
+                  </div>
+                  <button
+                    className="text-[12px] text-faint"
+                    onClick={async () => {
+                      await assignTrainer(gym.id, c.uid, null)
+                      toast(`${c.name} unassigned`)
+                      onChanged()
+                    }}
+                  >
+                    Unassign
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="text-right">
+            {confirm ? (
+              <span className="text-[12px]">
+                Remove {t.name}? Their clients are unassigned.{' '}
+                <button
+                  className="text-bad font-semibold ml-1"
+                  onClick={async () => {
+                    await removeTrainer(gym.id, t.uid)
+                    toast('Trainer removed')
+                    onChanged()
+                  }}
+                >
+                  Remove
+                </button>
+                <button className="text-dim ml-3" onClick={() => setConfirm(false)}>
+                  Cancel
+                </button>
+              </span>
+            ) : (
+              <button className="text-[12px] text-faint" onClick={() => setConfirm(true)}>
+                Remove trainer
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </Card>
   )
 }

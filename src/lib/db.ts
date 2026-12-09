@@ -270,6 +270,13 @@ class RepdDB extends Dexie {
 
 export const db = new RepdDB()
 
+/** Remove every row from this device (all tables, incl. sync cursors). Used on sign-out / account switch. */
+export async function wipeLocalData(): Promise<void> {
+  await db.transaction('rw', db.tables, async () => {
+    for (const t of db.tables) await t.clear()
+  })
+}
+
 // ───────────────────────── Writes (sync-aware) ─────────────────────────
 
 type Pusher = (table: SyncedTable, row: Synced) => void

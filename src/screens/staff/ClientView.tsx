@@ -1,24 +1,25 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { addDays, fmtDate, weekStart, ymd } from '../../lib/dates'
-import { SHARE_AREAS, clientData, type ClientData, type Share, type ShareArea } from '../../lib/coach'
+import { NOTE_AREAS, SHARE_AREAS, clientData, deleteNote, memberNotes, sendNote, type ClientData, type NoteArea, type Share, type ShareArea, type TrainerNote } from '../../lib/coach'
 import type { GymMember } from '../../lib/gymhub'
 import { GOALS, computeTargets } from '../../lib/nutrition'
 import { trainingDaysPerWeek } from '../../lib/programs'
 import { personalRecords } from '../../lib/training'
-import { Badge, Card, Empty, SectionTitle, Segmented, Sheet, Stat, cx } from '../../ui/kit'
+import { Badge, Button, Card, Empty, SectionTitle, Sheet, Stat, cx, inputCls, toast } from '../../ui/kit'
 
 /** Read-only view of one client: only the areas they chose to share. */
-export function ClientView({ member, share, onClose }: { member: GymMember; share: Share; onClose: () => void }) {
+export function ClientView({ gymId, myName, member, share, onClose }: { gymId: string; myName: string; member: GymMember; share: Share | null; onClose: () => void }) {
   const [data, setData] = useState<ClientData | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const areas = (Object.keys(SHARE_AREAS) as ShareArea[]).filter((a) => share.areas.includes(a))
-  const [tab, setTab] = useState<ShareArea>(areas[0] ?? 'training')
+  const areas = (Object.keys(SHARE_AREAS) as ShareArea[]).filter((a) => share?.areas.includes(a))
+  const [tab, setTab] = useState<ShareArea | 'feedback'>(areas[0] ?? 'feedback')
 
   useEffect(() => {
+    if (!share) return
     clientData(member.uid, share.tables)
       .then(setData)
       .catch((e) => setError((e as Error).message))
-  }, [member.uid, share.tables])
+  }, [member.uid, share])
 
   const p = data?.profile
   return (
@@ -35,14 +36,36 @@ export function ClientView({ member, share, onClose }: { member: GymMember; shar
             </div>
           </Card>
         )}
-        {areas.length > 1 && <Segmented value={tab} onChange={setTab} options={areas.map((a) => ({ value: a, label: SHARE_AREAS[a].label.replace('Progress photos', 'Photos') }))} />}
-        {error && <Card className="text-warn text-[14px]">Couldn’t load: {error}. Their membership may have ended, or they stopped sharing.</Card>}
-        {!data && !error && <div className="text-center text-dim py-10">Loading…</div>}
+        {member.stats && (
+          <div className="grid grid-cols-2 gap-2">
+            <Stat label="Workouts this month" value={member.stats.workoutsThisMonth} />
+            <Stat label="Week streak" value={member.stats.streakWeeks} unit="wk" />
+          </div>
+        )}
+        {!share && (
+          <Card className="!border-warn/30">
+            <div className="font-semibold">Waiting for {member.name} to share</div>
+            <p className="text-[13px] text-dim mt-1">They’ve been asked to choose what you can see (training, food, body, photos). Their data appears here once they agree. You can already send them feedback below.</p>
+          </Card>
+        )}
+        <div className="flex gap-1.5 overflow-x-auto -mx-5 px-5">
+          {areas.map((a) => (
+            <button key={a} onClick={() => setTab(a)} className={cx('h-9 px-3.5 rounded-full text-[13px] font-semibold border whitespace-nowrap', tab === a ? 'bg-white text-black border-white' : 'border-line text-dim')}>
+              {SHARE_AREAS[a].icon} {SHARE_AREAS[a].label.replace('Progress photos', 'Photos')}
+            </button>
+          ))}
+          <button onClick={() => setTab('feedback')} className={cx('h-9 px-3.5 rounded-full text-[13px] font-semibold border whitespace-nowrap', tab === 'feedback' ? 'bg-acid text-acid-ink border-acid' : 'border-acid/40 text-acid')}>
+            💬 Feedback
+          </button>
+        </div>
+        {tab === 'feedback' && <Feedback gymId={gymId} myName={myName} member={member} />}
+        {tab !== 'feedback' && error && <Card className="text-warn text-[14px]">Couldn’t load: {error}. Their membership may have ended, or they stopped sharing.</Card>}
+        {tab !== 'feedback' && share && !data && !error && <div className="text-center text-dim py-10">Loading…</div>}
         {data && tab === 'training' && <Training d={data} />}
         {data && tab === 'food' && <Food d={data} />}
         {data && tab === 'body' && <Body d={data} />}
         {data && tab === 'photos' && <Photos d={data} />}
-        <p className="text-[11px] text-faint text-center">Read-only · last 6 weeks · {member.name} controls what you see and can stop sharing any time.</p>
+        {tab !== 'feedback' && share && <p className="text-[11px] text-faint text-center">Read-only · last 6 weeks · {member.name} controls what you see and can stop sharing any time.</p>}
       </div>
     </Sheet>
   )
@@ -247,6 +270,66 @@ function Photos({ d }: { d: ClientData }) {
             {fmtDate(p.date)} · {p.pose}
           </div>
         </div>
+      ))}
+    </div>
+  )
+}
+
+function Feedback({ gymId, myName, member }: { gymId: string; myName: string; member: GymMember }) {
+  const [notes, setNotes] = useState<TrainerNote[] | null>(null)
+  const [text, setText] = useState('')
+  const [area, setArea] = useState<NoteArea>('general')
+  const [busy, setBusy] = useState(false)
+  const load = useCallback(() => {
+    memberNotes(gymId, member.uid).then(setNotes).catch(() => setNotes([]))
+  }, [gymId, member.uid])
+  useEffect(load, [load])
+  return (
+    <div className="space-y-3">
+      <Card className="space-y-3">
+        <div className="flex gap-1.5 flex-wrap">
+          {(Object.keys(NOTE_AREAS) as NoteArea[]).map((a) => (
+            <button key={a} onClick={() => setArea(a)} className={cx('h-8 px-3 rounded-full text-[12px] border', area === a ? 'bg-white text-black border-white font-semibold' : 'border-line text-dim')}>
+              {NOTE_AREAS[a]}
+            </button>
+          ))}
+        </div>
+        <textarea className={cx(inputCls, 'h-28 py-3 text-[15px]')} value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} placeholder={`Feedback for ${member.name}: what went well, what to change next session…`} />
+        <Button
+          variant="primary"
+          block
+          disabled={busy || !text.trim()}
+          onClick={async () => {
+            setBusy(true)
+            try {
+              await sendNote(gymId, member.uid, myName || 'Your trainer', text, area)
+              setText('')
+              toast(`Sent to ${member.name} ✓`)
+              load()
+            } catch (e) {
+              toast((e as Error).message)
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          Send feedback
+        </Button>
+      </Card>
+      {notes && notes.length > 0 && <SectionTitle>Sent</SectionTitle>}
+      {notes?.map((n) => (
+        <Card key={n.id} className="!p-3">
+          <div className="flex items-center justify-between text-[12px] text-dim">
+            <span>
+              {NOTE_AREAS[n.area]} · {new Date(n.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+              {n.read ? ' · seen ✓' : ''}
+            </span>
+            <button className="text-faint" onClick={() => deleteNote(gymId, member.uid, n.id).then(load)}>
+              Delete
+            </button>
+          </div>
+          <div className="text-[14px] mt-1 whitespace-pre-line">{n.text}</div>
+        </Card>
       ))}
     </div>
   )

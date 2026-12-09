@@ -4,7 +4,7 @@ import { getAuth, initializeAuth, indexedDBLocalPersistence, GoogleAuthProvider,
 import { Capacitor } from '@capacitor/core'
 import { getFirestore, initializeFirestore, memoryLocalCache, addDoc, serverTimestamp, doc, setDoc, collection, getDocs, query, where, type Firestore } from 'firebase/firestore'
 import { useSyncExternalStore } from 'react'
-import { db, kvGet, kvSet, setPusher, SYNCED_TABLES, type Synced, type SyncedTable } from './db'
+import { db, kvGet, kvSet, setPusher, SYNCED_TABLES, wipeLocalData, type Synced, type SyncedTable } from './db'
 
 /**
  * Google sign-in + cloud backup via Firebase.
@@ -93,9 +93,16 @@ export function initCloud() {
   if (!native) getRedirectResult(auth).catch((e) => set({ error: friendly(e) }))
   onAuthStateChanged(auth, (u) => {
     if (u) {
-      set({ user: toUser(u), ready: true, status: 'idle', error: null })
-      attach(u.uid)
-      void syncNow()
+      void (async () => {
+        // Data on this phone belongs to another account → start clean, so one person's data never
+        // shows up in (or gets uploaded to) someone else's account. Data made without an account is kept and uploaded.
+        const owner = await kvGet<string>('localOwner')
+        if (owner && owner !== u.uid) await wipeLocalData()
+        await kvSet('localOwner', u.uid)
+        set({ user: toUser(u), ready: true, status: 'idle', error: null })
+        attach(u.uid)
+        void syncNow()
+      })()
     } else {
       setPusher(null)
       set({ user: null, ready: true, status: 'off' })
@@ -160,7 +167,10 @@ export async function signIn() {
   }
 }
 
+/** Signs out and removes this account's data from the device (it stays in the cloud backup). */
 export async function signOut() {
+  // Push anything not yet backed up first.
+  if (st.user && navigator.onLine) await Promise.race([syncNow(), new Promise((r) => setTimeout(r, 8000))])
   if (Capacitor.isNativePlatform()) {
     try {
       const { SocialLogin } = await import('@capgo/capacitor-social-login')
@@ -170,6 +180,8 @@ export async function signOut() {
     }
   }
   if (auth) await fbSignOut(auth)
+  await wipeLocalData()
+  location.reload()
 }
 
 function attach(uid: string) {

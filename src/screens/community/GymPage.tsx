@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { Profile } from '../../lib/db'
 import { sendFeedback, useCloud } from '../../lib/cloud'
-import { gymPhotos, mapsUrl, requestJoin, type GymListing } from '../../lib/gymhub'
-import { Badge, Button, Card, Field, Sheet, Toggle, inputCls, toast } from '../../ui/kit'
+import { gymPhotos, requestJoin, type GymListing } from '../../lib/gymhub'
+import { GymPageBody } from './GymView'
+import { Button, Card, Field, Sheet, Toggle, inputCls, toast } from '../../ui/kit'
 
-export const money = (currency: string, n: number) => `${currency}${n.toLocaleString()}`
-export const planLabel = (months: number) => (months === 1 ? '1 month' : months === 12 ? '1 year' : `${months} months`)
+export { money, planLabel } from './GymView'
 
 /** Public gym page: photos, facilities, plans, and "request to join". */
 export function GymPage({ gym, profile, distanceKm, onClose, onJoined }: { gym: GymListing | null; profile: Profile; distanceKm?: number; onClose: () => void; onJoined: () => void }) {
@@ -32,69 +32,7 @@ export function GymPage({ gym, profile, distanceKm, onClose, onJoined }: { gym: 
   return (
     <Sheet open onClose={onClose} title={gym.name} full>
       <div className="space-y-4">
-        {(photos?.length || gym.cover) && (
-          <div className="flex gap-2 overflow-x-auto -mx-5 px-5 snap-x">
-            {(photos?.length ? photos : [gym.cover!]).map((p, i) => (
-              <img key={i} src={p} alt="" className="h-52 rounded-2xl object-cover snap-center shrink-0 max-w-[85%]" />
-            ))}
-          </div>
-        )}
-
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <Badge>✓ Verified gym</Badge>
-            {distanceKm !== undefined && <span className="text-[13px] text-dim num">{distanceKm} km away</span>}
-          </div>
-          {gym.address && <div className="text-[14px] text-dim mt-2">📍 {gym.address}</div>}
-          {gym.hours && <div className="text-[14px] text-dim mt-1">🕒 {gym.hours}</div>}
-          <div className="flex gap-2 mt-3">
-            <a href={mapsUrl(gym)} target="_blank" rel="noreferrer" className="flex-1">
-              <Button block size="sm">
-                🧭 Directions
-              </Button>
-            </a>
-            {gym.phone && (
-              <a href={`tel:${gym.phone}`} className="flex-1">
-                <Button block size="sm">
-                  📞 Call gym
-                </Button>
-              </a>
-            )}
-          </div>
-        </div>
-
-        {gym.about && <p className="text-[15px] leading-relaxed whitespace-pre-line">{gym.about}</p>}
-
-        {gym.facilities.length > 0 && (
-          <div>
-            <div className="text-[12px] font-semibold tracking-[0.14em] uppercase text-dim mb-2">Facilities</div>
-            <div className="flex flex-wrap gap-1.5">
-              {gym.facilities.map((f) => (
-                <span key={f} className="text-[13px] px-3 py-1.5 rounded-full bg-surface-2 border border-line">
-                  {f}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {gym.plans.length > 0 && (
-          <div>
-            <div className="text-[12px] font-semibold tracking-[0.14em] uppercase text-dim mb-2">Membership</div>
-            <Card className="!p-0 overflow-hidden">
-              {gym.plans.map((p, i) => (
-                <div key={i} className="flex items-center justify-between px-4 py-3 border-b border-line last:border-0">
-                  <div>
-                    <div className="font-semibold">{p.name}</div>
-                    <div className="text-[12px] text-dim">{planLabel(p.months)}</div>
-                  </div>
-                  <div className="num text-[18px] font-bold">{money(gym.currency, p.price)}</div>
-                </div>
-              ))}
-            </Card>
-            <p className="text-[12px] text-faint mt-2">Pay at the gym. REPD doesn’t handle payments.</p>
-          </div>
-        )}
+        <GymPageBody gym={gym} photos={photos} distanceKm={distanceKm} />
 
         {here ? (
           <Card glow>
