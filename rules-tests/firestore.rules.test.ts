@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
-import { deleteDoc, doc, getDoc, getDocs, collection, setDoc, writeBatch } from 'firebase/firestore'
+import { deleteDoc, doc, getDoc, getDocs, collection, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
 
 let env: RulesTestEnvironment
 const card = (uid: string) => ({ uid, name: uid.toUpperCase(), photo: null, code: 'ABC234', gym: null, stats: {} })
@@ -74,5 +74,82 @@ describe('friends-only community', () => {
     await assertSucceeds(deleteDoc(doc(bob, 'friends/bob/list/alice')))
     await assertSucceeds(deleteDoc(doc(bob, 'friends/alice/list/bob')))
     await assertFails(getDoc(doc(bob, 'publicProfiles/alice')))
+  })
+})
+
+describe('gym pages + memberships', () => {
+  const gym = (owner: string, status = 'pending') => ({ ownerUid: owner, name: 'Iron House', about: '', address: 'MG Road', lat: 16.5, lon: 80.6, geohash: 'tepz', phone: '', hours: '', facilities: ['AC'], plans: [{ name: 'Monthly', months: 1, price: 1500 }], currency: '₹', cover: null, photoCount: 0, osmId: null, status })
+  const future = () => Date.now() + 30 * 86400e3
+
+  it('pending until an admin verifies by phone; owners cannot self-verify', async () => {
+    await env.withSecurityRulesDisabled(async (c) => setDoc(doc(c.firestore(), 'admins/boss'), { by: 'console' }))
+    const owner = env.authenticatedContext('owner').firestore()
+    const boss = env.authenticatedContext('boss').firestore()
+    const rando = env.authenticatedContext('rando').firestore()
+    const anon = env.unauthenticatedContext().firestore()
+
+    await assertFails(setDoc(doc(owner, 'gyms/g1'), gym('owner', 'verified'))) // can't create already-verified
+    await assertFails(setDoc(doc(rando, 'gyms/g1'), gym('owner'))) // can't create for someone else
+    await assertSucceeds(setDoc(doc(owner, 'gyms/g1'), gym('owner')))
+    await assertSucceeds(setDoc(doc(owner, 'gyms/g1/private/contact'), { ownerName: 'Ravi', ownerPhone: '+91 90000 00000' }))
+    await assertSucceeds(setDoc(doc(owner, 'gyms/g1/photos/0'), { data: 'data:image/jpeg;base64,AAAA' }))
+
+    await assertFails(getDoc(doc(rando, 'gyms/g1'))) // hidden while pending
+    await assertFails(getDoc(doc(rando, 'gyms/g1/photos/0')))
+    await assertFails(getDoc(doc(rando, 'gyms/g1/private/contact')))
+    await assertFails(updateDoc(doc(owner, 'gyms/g1'), { status: 'verified' })) // no self-verify
+    await assertFails(getDoc(doc(owner, 'admins/boss')))
+
+    await assertSucceeds(getDoc(doc(boss, 'admins/boss')))
+    await assertSucceeds(getDocs(query(collection(boss, 'gyms'), where('status', '==', 'pending'))))
+    await assertSucceeds(getDoc(doc(boss, 'gyms/g1/private/contact'))) // admin sees the phone to call
+    await assertFails(updateDoc(doc(boss, 'gyms/g1'), { name: 'Admin renamed' })) // admin only touches verification
+    await assertSucceeds(updateDoc(doc(boss, 'gyms/g1'), { status: 'verified', reviewNote: 'Called Ravi' }))
+
+    await assertSucceeds(getDoc(doc(anon, 'gyms/g1'))) // verified pages are public
+    await assertSucceeds(getDocs(query(collection(rando, 'gyms'), where('status', '==', 'verified'))))
+    await assertFails(getDocs(collection(rando, 'gyms'))) // but you can't list unverified ones
+    await assertSucceeds(getDoc(doc(rando, 'gyms/g1/photos/0')))
+    await assertFails(getDoc(doc(rando, 'gyms/g1/private/contact')))
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1'), { about: 'Best gym in town' })) // owner can still edit details
+    await assertFails(updateDoc(doc(owner, 'gyms/g1'), { ownerUid: 'rando' }))
+  })
+
+  it('members ask to join, only the owner activates, cool-off is enforced', async () => {
+    const owner = env.authenticatedContext('owner').firestore()
+    const m1 = env.authenticatedContext('m1').firestore()
+    const m2 = env.authenticatedContext('m2').firestore()
+    const rando = env.authenticatedContext('rando').firestore()
+    const req = (uid: string, onBoard = true) => ({ uid, name: uid, photo: null, status: 'requested', onBoard, note: '' })
+
+    await assertFails(setDoc(doc(m1, 'gyms/g1/members/m1'), { ...req('m1'), status: 'active' })) // can't join as active
+    await assertFails(setDoc(doc(m1, 'gyms/g1/members/m2'), req('m2'))) // can't request for someone else
+    await assertSucceeds(setDoc(doc(m1, 'gyms/g1/members/m1'), req('m1')))
+    await assertSucceeds(setDoc(doc(m2, 'gyms/g1/members/m2'), req('m2')))
+    await assertFails(updateDoc(doc(m1, 'gyms/g1/members/m1'), { status: 'active', endDate: '2099-01-01' })) // no self-activate
+    await assertFails(getDocs(collection(rando, 'gyms/g1/members'))) // strangers can't see members
+
+    await assertSucceeds(getDocs(collection(owner, 'gyms/g1/members')))
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/members/m1'), { status: 'active', plan: 'Monthly', startDate: '2026-12-09', endDate: '2027-01-08', accessUntil: future() }))
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/members/m2'), { status: 'active', plan: 'Monthly', startDate: '2026-12-09', endDate: '2027-01-08', accessUntil: future() }))
+
+    // active members see the opted-in board, can update their own stats but not their dates
+    const board = query(collection(m1, 'gyms/g1/members'), where('status', '==', 'active'), where('onBoard', '==', true))
+    await assertSucceeds(getDocs(board))
+    await assertSucceeds(updateDoc(doc(m1, 'gyms/g1/members/m1'), { stats: { workoutsThisMonth: 4, streakWeeks: 2 } }))
+    await assertFails(updateDoc(doc(m1, 'gyms/g1/members/m1'), { endDate: '2099-01-01' }))
+    await assertFails(updateDoc(doc(m1, 'gyms/g1/members/m1'), { accessUntil: future() * 2 }))
+    await assertSucceeds(updateDoc(doc(m1, 'gyms/g1/members/m1'), { renewRequested: true }))
+
+    // after the cool-off, the board is locked server-side even if the app is tampered with
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/members/m1'), { accessUntil: Date.now() - 1000 }))
+    await assertFails(getDocs(board))
+    await assertSucceeds(getDoc(doc(m1, 'gyms/g1/members/m1'))) // can still see your own status (expired screen)
+
+    // owner ends m2; m2 can ask to come back but not reactivate
+    await assertSucceeds(updateDoc(doc(owner, 'gyms/g1/members/m2'), { status: 'ended', accessUntil: 0 }))
+    await assertFails(updateDoc(doc(m2, 'gyms/g1/members/m2'), { status: 'active' }))
+    await assertSucceeds(updateDoc(doc(m2, 'gyms/g1/members/m2'), { status: 'requested' }))
+    await assertSucceeds(deleteDoc(doc(m2, 'gyms/g1/members/m2'))) // leave
   })
 })

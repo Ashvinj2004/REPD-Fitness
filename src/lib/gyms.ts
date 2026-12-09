@@ -66,8 +66,8 @@ export function parseGyms(elements: OsmElement[], from: { lat: number; lon: numb
 
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']
 
-export async function findGyms(radiusKm = 5): Promise<{ gyms: Gym[]; at: { lat: number; lon: number } }> {
-  const pos = await getPosition()
+export async function findGyms(radiusKm = 5, known?: { lat: number; lon: number }): Promise<{ gyms: Gym[]; at: { lat: number; lon: number } }> {
+  const pos = known ?? (await getPosition())
   // Round to ~100 m before sending anywhere.
   const at = { lat: Math.round(pos.lat * 1000) / 1000, lon: Math.round(pos.lon * 1000) / 1000 }
   const r = Math.round(radiusKm * 1000)

@@ -1,0 +1,312 @@
+import { collection, deleteDoc, deleteField, doc, endAt, getDoc, getDocs, orderBy, query, serverTimestamp, setDoc, startAt, updateDoc, where, writeBatch } from 'firebase/firestore'
+import { distanceBetween, geohashForLocation, geohashQueryBounds } from 'geofire-common'
+import { alive, db, patch, type Profile } from './db'
+import { cloudHandles } from './cloud'
+import { addDays, daysBetween, parseYmd, ymd } from './dates'
+import { computeShareStats } from './social'
+
+/**
+ * Gym pages + memberships (Firestore):
+ *   gyms/{id}                     public listing; only visible to others once you (admin) verify it by phone
+ *   gyms/{id}/photos/{n}          up to 6 photos, loaded only when someone opens the gym page
+ *   gyms/{id}/private/contact     owner name + phone for the verification call (owner + admin only)
+ *   gyms/{id}/members/{uid}       join requests and memberships (member + gym owner; active members see the board)
+ *   admins/{uid}                  created by hand in the Firebase console
+ */
+
+export const FACILITIES = ['Free weights', 'Machines', 'Squat racks', 'Cardio area', 'AC', 'Showers', 'Lockers', 'Changing rooms', 'Parking', 'Personal training', 'Group classes', 'Steam / sauna', 'Women-only hours', 'Supplements', 'Wi-Fi'] as const
+export const GRACE_DAYS = 5
+export const MAX_PHOTOS = 6
+
+export interface GymPlan {
+  name: string
+  months: number
+  price: number
+}
+
+export type GymStatus = 'pending' | 'verified' | 'rejected'
+
+export interface GymListing {
+  id: string
+  ownerUid: string
+  name: string
+  about: string
+  address: string
+  lat: number
+  lon: number
+  geohash: string
+  phone: string
+  hours: string
+  facilities: string[]
+  plans: GymPlan[]
+  currency: string
+  cover: string | null
+  photoCount: number
+  osmId: string | null
+  status: GymStatus
+  reviewNote?: string
+  createdAt?: unknown
+}
+
+export interface GymContact {
+  ownerName: string
+  ownerPhone: string
+}
+
+export type MemberStatus = 'requested' | 'active' | 'ended'
+
+export interface GymMember {
+  uid: string
+  name: string
+  photo: string | null
+  status: MemberStatus
+  note?: string
+  onBoard: boolean
+  plan?: string
+  startDate?: string
+  endDate?: string
+  /** end of the 5-day cool-off, ms — enforced by the security rules */
+  accessUntil?: number
+  renewRequested?: boolean
+  stats?: { workoutsThisMonth: number; streakWeeks: number }
+}
+
+export type MembershipState =
+  | { kind: 'none' }
+  | { kind: 'requested' }
+  | { kind: 'active'; daysLeft: number }
+  | { kind: 'grace'; daysLeftToRenew: number }
+  | { kind: 'expired' }
+
+/** Pure + testable. */
+export function membershipState(m: Pick<GymMember, 'status' | 'endDate'> | null | undefined, today: string): MembershipState {
+  if (!m) return { kind: 'none' }
+  if (m.status === 'requested') return { kind: 'requested' }
+  if (m.status === 'ended' || !m.endDate) return { kind: 'expired' }
+  const left = daysBetween(today, m.endDate)
+  if (left >= 0) return { kind: 'active', daysLeft: left }
+  const graceLeft = GRACE_DAYS + left
+  return graceLeft >= 0 ? { kind: 'grace', daysLeftToRenew: graceLeft } : { kind: 'expired' }
+}
+
+/** Membership end date: start + N months − 1 day (a 1-month plan from 9 Dec runs to 8 Jan). */
+export function planEndDate(start: string, months: number): string {
+  const d = parseYmd(start)
+  const day = d.getDate()
+  d.setDate(1)
+  d.setMonth(d.getMonth() + months)
+  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()))
+  return addDays(ymd(d), -1)
+}
+
+/** ms when member-only access ends: end of the last day + the cool-off. */
+export const accessUntil = (endDate: string) => parseYmd(addDays(endDate, GRACE_DAYS + 1)).getTime()
+
+function need() {
+  const h = cloudHandles()
+  if (!h) throw new Error('Sign in with Google (Me tab) first.')
+  return h
+}
+
+// ───────────── listings ─────────────
+
+export async function nearbyGyms(at: { lat: number; lon: number }, radiusKm: number): Promise<(GymListing & { distanceKm: number })[]> {
+  const h = cloudHandles()
+  if (!h) return []
+  const bounds = geohashQueryBounds([at.lat, at.lon], radiusKm * 1000)
+  const snaps = await Promise.all(bounds.map(([s, e]) => getDocs(query(collection(h.fs, 'gyms'), where('status', '==', 'verified'), orderBy('geohash'), startAt(s), endAt(e)))))
+  const seen = new Set<string>()
+  const out: (GymListing & { distanceKm: number })[] = []
+  for (const snap of snaps)
+    for (const d of snap.docs) {
+      if (seen.has(d.id)) continue
+      seen.add(d.id)
+      const g = { ...(d.data() as GymListing), id: d.id }
+      const km = distanceBetween([at.lat, at.lon], [g.lat, g.lon])
+      if (km <= radiusKm) out.push({ ...g, distanceKm: Math.round(km * 10) / 10 })
+    }
+  return out.sort((a, b) => a.distanceKm - b.distanceKm)
+}
+
+export async function getGym(id: string): Promise<GymListing | null> {
+  const { fs } = need()
+  const s = await getDoc(doc(fs, 'gyms', id))
+  return s.exists() ? { ...(s.data() as GymListing), id: s.id } : null
+}
+
+export async function gymPhotos(g: Pick<GymListing, 'id' | 'photoCount'>): Promise<string[]> {
+  const { fs } = need()
+  const snaps = await Promise.all(Array.from({ length: g.photoCount }, (_, i) => getDoc(doc(fs, 'gyms', g.id, 'photos', String(i)))))
+  return snaps.filter((s) => s.exists()).map((s) => (s.data() as { data: string }).data)
+}
+
+export async function myGyms(): Promise<GymListing[]> {
+  const h = cloudHandles()
+  if (!h) return []
+  const snap = await getDocs(query(collection(h.fs, 'gyms'), where('ownerUid', '==', h.user.uid)))
+  return snap.docs.map((d) => ({ ...(d.data() as GymListing), id: d.id }))
+}
+
+export type GymDraft = Omit<GymListing, 'id' | 'ownerUid' | 'geohash' | 'status' | 'cover' | 'photoCount' | 'createdAt' | 'reviewNote'>
+
+/** Create or update your gym. New gyms start as "pending" until verified by phone. */
+export async function saveGym(id: string | null, draft: GymDraft, photos: string[], cover: string | null, contact: GymContact): Promise<string> {
+  const { fs, user } = need()
+  const ref = id ? doc(fs, 'gyms', id) : doc(collection(fs, 'gyms'))
+  const base = {
+    ...draft,
+    name: draft.name.trim().slice(0, 60),
+    about: draft.about.trim().slice(0, 1000),
+    geohash: geohashForLocation([draft.lat, draft.lon]),
+    cover,
+    photoCount: photos.length,
+    ownerUid: user.uid,
+    updatedAt: serverTimestamp(),
+  }
+  // Photos first (each its own doc, so the listing stays small for nearby searches).
+  const prev = id ? ((await getDoc(ref)).data() as GymListing | undefined) : undefined
+  const old = prev?.photoCount ?? 0
+  if (id) await setDoc(ref, prev?.status === 'rejected' ? { ...base, status: 'pending' } : base, { merge: true })
+  else await setDoc(ref, { ...base, status: 'pending', createdAt: serverTimestamp() })
+  const b = writeBatch(fs)
+  photos.forEach((p, i) => b.set(doc(fs, 'gyms', ref.id, 'photos', String(i)), { data: p }))
+  for (let i = photos.length; i < old; i++) b.delete(doc(fs, 'gyms', ref.id, 'photos', String(i)))
+  b.set(doc(fs, 'gyms', ref.id, 'private', 'contact'), { ownerName: contact.ownerName.trim().slice(0, 60), ownerPhone: contact.ownerPhone.trim().slice(0, 20) })
+  await b.commit()
+  return ref.id
+}
+
+export async function getContact(gymId: string): Promise<GymContact | null> {
+  const { fs } = need()
+  const s = await getDoc(doc(fs, 'gyms', gymId, 'private', 'contact'))
+  return s.exists() ? (s.data() as GymContact) : null
+}
+
+export async function deleteGym(g: GymListing): Promise<void> {
+  const { fs } = need()
+  const members = await getDocs(collection(fs, 'gyms', g.id, 'members'))
+  const b = writeBatch(fs)
+  members.docs.forEach((d) => b.delete(d.ref))
+  for (let i = 0; i < MAX_PHOTOS; i++) b.delete(doc(fs, 'gyms', g.id, 'photos', String(i)))
+  b.delete(doc(fs, 'gyms', g.id, 'private', 'contact'))
+  b.delete(doc(fs, 'gyms', g.id))
+  await b.commit()
+}
+
+// ───────────── admin (phone verification) ─────────────
+
+export async function isAdmin(): Promise<boolean> {
+  const h = cloudHandles()
+  if (!h) return false
+  try {
+    return (await getDoc(doc(h.fs, 'admins', h.user.uid))).exists()
+  } catch {
+    return false
+  }
+}
+
+export async function gymsByStatus(status: GymStatus): Promise<GymListing[]> {
+  const { fs } = need()
+  const snap = await getDocs(query(collection(fs, 'gyms'), where('status', '==', status)))
+  return snap.docs.map((d) => ({ ...(d.data() as GymListing), id: d.id }))
+}
+
+export async function reviewGym(id: string, status: GymStatus, reviewNote = ''): Promise<void> {
+  const { fs } = need()
+  await updateDoc(doc(fs, 'gyms', id), { status, reviewNote: reviewNote.slice(0, 300), reviewedAt: serverTimestamp() })
+}
+
+// ───────────── memberships ─────────────
+
+export async function getMember(gymId: string, uid?: string): Promise<GymMember | null> {
+  const { fs, user } = need()
+  const s = await getDoc(doc(fs, 'gyms', gymId, 'members', uid ?? user.uid))
+  return s.exists() ? (s.data() as GymMember) : null
+}
+
+export async function requestJoin(gym: Pick<GymListing, 'id' | 'name'>, name: string, onBoard: boolean, note: string, profile: Profile): Promise<void> {
+  const { fs, user } = need()
+  const prev = profile.membership
+  if (prev && prev.gymId !== gym.id) {
+    // Switching gyms: withdraw a pending request at the old one (an old membership stays on the owner's records).
+    const old = await getMember(prev.gymId).catch(() => null)
+    if (old?.status === 'requested') await deleteDoc(doc(fs, 'gyms', prev.gymId, 'members', user.uid)).catch(() => {})
+  }
+  const ref = doc(fs, 'gyms', gym.id, 'members', user.uid)
+  const existing = await getDoc(ref)
+  if (existing.exists()) {
+    // Ended → asking to come back
+    await updateDoc(ref, { status: 'requested', name: name.slice(0, 40), photo: user.photo, onBoard, note: note.slice(0, 200), requestedAt: serverTimestamp() })
+  } else {
+    await setDoc(ref, { uid: user.uid, name: name.trim().slice(0, 40) || 'Member', photo: user.photo, status: 'requested', onBoard, note: note.trim().slice(0, 200), requestedAt: serverTimestamp() })
+  }
+  await patch<Profile>('profile', 'me', { membership: { gymId: gym.id, gymName: gym.name } })
+}
+
+export async function requestRenewal(gymId: string): Promise<void> {
+  const { fs, user } = need()
+  const ref = doc(fs, 'gyms', gymId, 'members', user.uid)
+  const m = await getMember(gymId)
+  if (m?.status === 'ended') await updateDoc(ref, { status: 'requested', requestedAt: serverTimestamp() })
+  else await updateDoc(ref, { renewRequested: true })
+}
+
+/** Leave (or cancel a request). Back to browsing gyms. */
+export async function leaveGym(gymId: string): Promise<void> {
+  const { fs, user } = need()
+  await deleteDoc(doc(fs, 'gyms', gymId, 'members', user.uid)).catch(() => {})
+  await patch<Profile>('profile', 'me', { membership: null })
+}
+
+export async function gymMembers(gymId: string): Promise<GymMember[]> {
+  const { fs } = need()
+  const snap = await getDocs(collection(fs, 'gyms', gymId, 'members'))
+  return snap.docs.map((d) => d.data() as GymMember)
+}
+
+/** Owner: approve a request, renew or extend. Extensions start the day after the current end date. */
+export async function activateMember(gymId: string, m: GymMember, plan: GymPlan | { name: string; months: number }, startDate: string, endDate?: string): Promise<void> {
+  const { fs } = need()
+  const end = endDate ?? planEndDate(startDate, plan.months)
+  await updateDoc(doc(fs, 'gyms', gymId, 'members', m.uid), {
+    status: 'active',
+    plan: plan.name,
+    startDate,
+    endDate: end,
+    accessUntil: accessUntil(end),
+    renewRequested: deleteField(),
+    approvedAt: serverTimestamp(),
+  })
+}
+
+export async function endMember(gymId: string, uid: string): Promise<void> {
+  const { fs } = need()
+  await updateDoc(doc(fs, 'gyms', gymId, 'members', uid), { status: 'ended', accessUntil: 0, renewRequested: deleteField() })
+}
+
+export async function declineMember(gymId: string, uid: string): Promise<void> {
+  const { fs } = need()
+  await deleteDoc(doc(fs, 'gyms', gymId, 'members', uid))
+}
+
+/** Active members who chose to appear on the gym board (visible to other active members). */
+export async function gymBoard(gymId: string): Promise<GymMember[]> {
+  const { fs } = need()
+  const snap = await getDocs(query(collection(fs, 'gyms', gymId, 'members'), where('status', '==', 'active'), where('onBoard', '==', true)))
+  return snap.docs.map((d) => d.data() as GymMember).sort((a, b) => (b.stats?.workoutsThisMonth ?? 0) - (a.stats?.workoutsThisMonth ?? 0))
+}
+
+/** Keep your numbers on the gym board fresh (after each sync / when the gym tab opens). */
+export async function publishMemberStats(profile?: Profile | null): Promise<void> {
+  const h = cloudHandles()
+  const p = profile ?? (await db.profile.get('me'))
+  if (!h || !p?.membership) return
+  const m = await getMember(p.membership.gymId).catch(() => null)
+  if (!m || m.status !== 'active') return
+  const [workouts, cardio, prs] = await Promise.all([db.workouts.toArray(), db.cardio.toArray(), db.prs.toArray()])
+  const s = computeShareStats(alive(workouts), alive(cardio), alive(prs), ymd())
+  await updateDoc(doc(h.fs, 'gyms', p.membership.gymId, 'members', h.user.uid), { stats: { workoutsThisMonth: s.workoutsThisMonth, streakWeeks: s.streakWeeks } })
+}
+
+export const mapsUrl = (g: { lat: number; lon: number }) => `https://www.google.com/maps/search/?api=1&query=${g.lat},${g.lon}`
+export const daysUntil = (date: string) => daysBetween(ymd(), date)

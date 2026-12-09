@@ -6,6 +6,7 @@ import { useCloud } from './lib/cloud'
 import { useCardioSession } from './lib/cardio'
 import { onAfterSync } from './lib/cloud'
 import { publishMyStats } from './lib/social'
+import { publishMemberStats } from './lib/gymhub'
 import { Community } from './screens/community/Community'
 import { Onboarding } from './screens/Onboarding'
 import { WorkoutHome } from './screens/workout/WorkoutHome'
@@ -38,7 +39,14 @@ export default function App() {
   }, [tab])
 
   // Keep the friends' view of your stats fresh after each cloud sync (no-op until you set up Friends).
-  useEffect(() => onAfterSync(() => void publishMyStats().catch(() => {})), [])
+  useEffect(
+    () =>
+      onAfterSync(() => {
+        publishMyStats().catch(() => {})
+        publishMemberStats().catch(() => {})
+      }),
+    [],
+  )
 
   if (profile === undefined || program === undefined || !cloud.ready) return <Splash />
   if (!profile || !profile.onboarded || !program) return (

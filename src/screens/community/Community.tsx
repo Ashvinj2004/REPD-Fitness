@@ -8,7 +8,7 @@ export function Community({ profile }: { profile: Profile }) {
   const [tab, setTab] = useState<'friends' | 'gyms'>('friends')
   return (
     <Screen kicker="Train together" title="Community">
-      <Segmented value={tab} onChange={setTab} options={[{ value: 'friends', label: '👥 Friends' }, { value: 'gyms', label: '📍 Gyms near me' }]} />
+      <Segmented value={tab} onChange={setTab} options={[{ value: 'friends', label: '👥 Friends' }, { value: 'gyms', label: '🏋️ Gyms' }]} />
       {tab === 'friends' ? <FriendsTab profile={profile} /> : <GymsTab profile={profile} />}
     </Screen>
   )

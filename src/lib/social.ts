@@ -93,7 +93,7 @@ export async function createMyProfile(name: string, profile: Profile): Promise<P
   }
   if (!code) throw new Error('Couldn’t create a friend code. Try again.')
   await setDoc(doc(fs, 'friendCodes', code), { uid: user.uid })
-  const p: PublicProfile = { uid: user.uid, name: name.trim().slice(0, 40) || 'REPD user', photo: user.photo, code, gym: profile.homeGym?.name ?? null, stats: await localStats() }
+  const p: PublicProfile = { uid: user.uid, name: name.trim().slice(0, 40) || 'REPD user', photo: user.photo, code, gym: profile.membership?.gymName ?? profile.homeGym?.name ?? null, stats: await localStats() }
   await setDoc(doc(fs, 'publicProfiles', user.uid), { ...p, updatedAt: serverTimestamp() })
   await kvSet('social.enabled', true)
   return p
@@ -109,7 +109,7 @@ export async function publishMyStats(profile?: Profile | null): Promise<void> {
   const h = cloudHandles()
   if (!h || !(await kvGet<boolean>('social.enabled'))) return
   const patch: Partial<PublicProfile> & { updatedAt: unknown } = { stats: await localStats(), updatedAt: serverTimestamp() }
-  if (profile !== undefined) patch.gym = profile?.homeGym?.name ?? null
+  if (profile !== undefined) patch.gym = profile?.membership?.gymName ?? profile?.homeGym?.name ?? null
   await setDoc(doc(h.fs, 'publicProfiles', h.user.uid), patch, { merge: true })
 }
 

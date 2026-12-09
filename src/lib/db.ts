@@ -60,6 +60,8 @@ export interface Profile extends Synced {
   cardioGoalMin?: number
   /** gym picked in Community → Gyms near me (shown to friends) */
   homeGym?: { name: string; lat: number; lon: number; id: string } | null
+  /** REPD gym you joined or asked to join (status lives in gyms/{id}/members/{uid}) */
+  membership?: { gymId: string; gymName: string } | null
   stepsGoal?: number
 }
 
