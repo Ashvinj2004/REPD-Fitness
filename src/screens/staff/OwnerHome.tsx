@@ -54,7 +54,7 @@ export function OwnerHome({ profile }: { profile: Profile }) {
       ) : (
         <>
           {gyms.length > 1 && (
-            <div className="flex gap-2 overflow-x-auto -mx-5 px-5">
+            <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-5 px-5 pt-1 pb-5 -mb-2">
               {gyms.map((g) => (
                 <Chip key={g.id} active={g.id === sel} onClick={() => setSel(g.id)}>
                   {g.name}

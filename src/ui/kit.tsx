@@ -63,7 +63,7 @@ export function Button({ variant = 'subtle', size = 'md', block, className, ...r
 
 export function Chip({ active, children, onClick, className }: { active?: boolean; children: ReactNode; onClick?: () => void; className?: string }) {
   return (
-    <button onClick={onClick} className={cx('h-10 px-4 rounded-full text-[14px] font-medium border transition whitespace-nowrap active:scale-95', active ? 'bg-accent text-black border-transparent font-semibold shadow-[0_6px_20px_-8px_var(--accent)]' : 'bg-surface border-line text-dim', className)}>
+    <button onClick={onClick} className={cx('h-10 px-4 rounded-full text-[14px] font-medium border transition whitespace-nowrap active:scale-95', active ? 'bg-accent text-black border-transparent font-semibold shadow-[0_4px_18px_-6px_color-mix(in_srgb,var(--accent)_75%,transparent)]' : 'bg-surface border-line text-dim', className)}>
       {children}
     </button>
   )

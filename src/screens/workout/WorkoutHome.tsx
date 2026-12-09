@@ -112,7 +112,7 @@ export function WorkoutHome({ profile, program, workouts }: { profile: Profile; 
       )}
       {rescanDue && <Banner tone="cyan" title="Time for a rescan" text={lastScan ? `Last body scan was ${fmtDate(lastScan.date)}. Rescan on a rest day or before training, same time of day.` : 'Add a body-composition scan in Progress to sharpen your calorie targets.'} />}
 
-      <div ref={chips} className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 py-1">
+      <div ref={chips} className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 pt-1 pb-5 -mb-2">
         {WEEKDAYS.map((wd, i) => {
           const date = addDays(ws0, i)
           const d = program.days[dayIndexForDate(program, profile.cycleStart, date)]

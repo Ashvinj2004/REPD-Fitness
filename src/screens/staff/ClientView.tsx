@@ -50,7 +50,7 @@ export function ClientView({ gymId, myName, member, share, onClose }: { gymId: s
             <p className="text-[13px] text-dim mt-1">They’ve been asked to choose what you can see (training, food, body, photos). Their data appears here once they agree. You can already send them feedback below.</p>
           </Card>
         )}
-        <div className="flex gap-1.5 overflow-x-auto -mx-5 px-5">
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-5 px-5 pt-1 pb-5 -mb-3">
           {areas.map((a) => (
             <button key={a} onClick={() => setTab(a)} className={cx('h-9 px-3.5 rounded-full text-[13px] font-semibold border whitespace-nowrap', tab === a ? 'bg-white text-black border-white' : 'border-line text-dim')}>
               {SHARE_AREAS[a].icon} {SHARE_AREAS[a].label.replace('Progress photos', 'Photos')}

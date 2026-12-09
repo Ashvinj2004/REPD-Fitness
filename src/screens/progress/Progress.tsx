@@ -20,7 +20,7 @@ export function Progress({ profile, program, workouts, initialTab }: { profile: 
   const [tab, setTab] = useState<Tab>(initialTab ?? 'body')
   return (
     <Screen kicker="Your journey" title="Progress">
-      <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 pb-1">
+      <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 pt-1 pb-5 -mb-2">
         {TABS.map((t) => (
           <Chip key={t.id} active={tab === t.id} onClick={() => setTab(t.id)}>
             {t.label}
